@@ -353,6 +353,7 @@ public sealed class SettingsStore
             var excluded = new ExcludedProgramSet();
             var runAtLogin = false;
             var runAsAdministrator = false;
+            var allowManualSelfCentering = false;
             var seenFields = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var property in root.EnumerateObject())
@@ -439,6 +440,15 @@ public sealed class SettingsStore
 
                         break;
 
+                    case "allowManualSelfCentering":
+                        if (!TryReadBoolean(property.Value, out allowManualSelfCentering))
+                        {
+                            error = "字段 allowManualSelfCentering 必须是布尔值。";
+                            return false;
+                        }
+
+                        break;
+
                     default:
                         // 未知字段向前兼容地忽略；不备份、不推断隐私数据。
                         break;
@@ -453,6 +463,7 @@ public sealed class SettingsStore
                 ExcludedPrograms = excluded.Items,
                 RunAtLogin = runAtLogin,
                 RunAsAdministrator = runAsAdministrator,
+                AllowManualSelfCentering = allowManualSelfCentering,
             };
             return true;
         }

@@ -306,8 +306,9 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
         var exclusionsChanged = !SequenceEqual(requested.ExcludedPrograms, old.ExcludedPrograms);
         var autoChanged = requested.AutoCenterEnabled != old.AutoCenterEnabled;
         var elevationChanged = requested.RunAsAdministrator != old.RunAsAdministrator;
+        var manualSelfCenteringChanged = requested.AllowManualSelfCentering != old.AllowManualSelfCentering;
         var runtimeChanged = exclusionsChanged || autoChanged;
-        if (!hotkeyChanged && !loginChanged && !runtimeChanged && !elevationChanged)
+        if (!hotkeyChanged && !loginChanged && !runtimeChanged && !elevationChanged && !manualSelfCenteringChanged)
         {
             return SettingsApplyResult.Success(old);
         }
@@ -320,7 +321,9 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
                     ? nameof(WindowCenterSettings.AutoCenterEnabled)
                     : exclusionsChanged
                         ? nameof(WindowCenterSettings.ExcludedPrograms)
-                        : nameof(WindowCenterSettings.RunAsAdministrator);
+                        : elevationChanged
+                            ? nameof(WindowCenterSettings.RunAsAdministrator)
+                            : nameof(WindowCenterSettings.AllowManualSelfCentering);
 
         var hotkeyApplied = false;
         var loginApplied = false;
@@ -640,7 +643,11 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
         PlacementResult result;
         try
         {
-            result = await _placement.CenterAsync(handle, _lifetimeCts.Token);
+            // 仅当偏好开启时授权当前设置窗体句柄；点选遮罩、提示等其它自身窗口永远不在授权范围。
+            var allowedOwnWindowHandle = _settings.AllowManualSelfCentering
+                ? GetSettingsWindowHandle()
+                : IntPtr.Zero;
+            result = await _placement.CenterAsync(handle, allowedOwnWindowHandle, _lifetimeCts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -707,6 +714,24 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
         {
             _log.Error("打开设置窗口失败。", ex);
             Notify("无法打开设置窗口：" + ex.Message, ToolTipIcon.Error);
+        }
+    }
+
+    private IntPtr GetSettingsWindowHandle()
+    {
+        var form = _settingsForm;
+        if (form is null || form.IsDisposed)
+        {
+            return IntPtr.Zero;
+        }
+
+        try
+        {
+            return form.IsHandleCreated ? form.Handle : IntPtr.Zero;
+        }
+        catch (ObjectDisposedException)
+        {
+            return IntPtr.Zero;
         }
     }
 

@@ -2,7 +2,7 @@ namespace WindowCenter.Core;
 
 /// <summary>
 /// 应用设置。所有字段都有安全默认值：版本 1、自动居中关闭、快捷键 Ctrl+Alt+C、
-/// 排除程序为空、登录启动关闭、管理员启动关闭。不包含窗口标题等隐私数据。
+/// 排除程序为空、登录启动关闭、管理员启动关闭、手动居中自身窗口关闭。不包含窗口标题等隐私数据。
 /// </summary>
 public sealed record WindowCenterSettings
 {
@@ -21,6 +21,9 @@ public sealed record WindowCenterSettings
 
     /// <summary>启动时是否请求以管理员身份运行；默认关闭，仅影响本程序的启动方式。</summary>
     public bool RunAsAdministrator { get; init; }
+
+    /// <summary>手动热键或托盘是否可居中本工具的设置窗口；默认关闭，不影响自动居中。</summary>
+    public bool AllowManualSelfCentering { get; init; }
 
     public static WindowCenterSettings Default => new();
 
@@ -49,6 +52,7 @@ public sealed record WindowCenterSettings
             ExcludedPrograms = excluded.Items,
             RunAtLogin = RunAtLogin,
             RunAsAdministrator = RunAsAdministrator,
+            AllowManualSelfCentering = AllowManualSelfCentering,
         };
     }
 
@@ -69,6 +73,7 @@ public sealed record WindowCenterSettings
                Hotkey.Equals(other.Hotkey) &&
                RunAtLogin == other.RunAtLogin &&
                RunAsAdministrator == other.RunAsAdministrator &&
+               AllowManualSelfCentering == other.AllowManualSelfCentering &&
                ExcludedSequenceEquals(ExcludedPrograms, other.ExcludedPrograms);
     }
 
@@ -80,6 +85,7 @@ public sealed record WindowCenterSettings
         hash.Add(Hotkey);
         hash.Add(RunAtLogin);
         hash.Add(RunAsAdministrator);
+        hash.Add(AllowManualSelfCentering);
 
         if (ExcludedPrograms is not null)
         {

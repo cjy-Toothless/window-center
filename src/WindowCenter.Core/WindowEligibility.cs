@@ -49,7 +49,7 @@ public enum WindowCenteringPolicy
     /// <summary>自动居中：通用排除之外还跳过工具窗口与不可激活窗口。</summary>
     Automatic,
 
-    /// <summary>手动居中：只应用通用排除，允许工具窗口与不可激活窗口。</summary>
+    /// <summary>手动居中：只应用通用排除，允许工具窗口与不可激活窗口；可显式放行一个自身窗口句柄。</summary>
     Manual,
 }
 
@@ -82,7 +82,8 @@ public sealed class WindowEligibilityEvaluator
 {
     public WindowEligibilityEvaluator(
         ExcludedProgramSet? excludedPrograms = null,
-        WindowCenteringPolicy policy = WindowCenteringPolicy.Automatic)
+        WindowCenteringPolicy policy = WindowCenteringPolicy.Automatic,
+        IntPtr allowedManualOwnWindowHandle = default)
     {
         if (!Enum.IsDefined(policy))
         {
@@ -91,12 +92,19 @@ public sealed class WindowEligibilityEvaluator
 
         ExcludedPrograms = excludedPrograms ?? new ExcludedProgramSet();
         Policy = policy;
+        AllowedManualOwnWindowHandle = allowedManualOwnWindowHandle;
     }
 
     /// <summary>实时使用的排除集合；外部增删会立即影响后续判定。</summary>
     public ExcludedProgramSet ExcludedPrograms { get; }
 
     public WindowCenteringPolicy Policy { get; }
+
+    /// <summary>
+    /// 手动策略下唯一允许的本进程顶层窗口句柄；零表示不允许任何自身窗口。
+    /// 自动策略总是忽略这个值，避免放行设置窗口、点选遮罩或其他自有窗口。
+    /// </summary>
+    public IntPtr AllowedManualOwnWindowHandle { get; }
 
     public WindowEligibility Evaluate(WindowDescriptor window)
     {
@@ -127,7 +135,7 @@ public sealed class WindowEligibilityEvaluator
             return new WindowEligibility(WindowEligibilityReason.Maximized);
         }
 
-        if (window.IsOwnProcess)
+        if (window.IsOwnProcess && !IsAllowedManualOwnWindow(window))
         {
             return new WindowEligibility(WindowEligibilityReason.OwnProcess);
         }
@@ -167,6 +175,11 @@ public sealed class WindowEligibilityEvaluator
 
         return new WindowEligibility(WindowEligibilityReason.Eligible);
     }
+
+    private bool IsAllowedManualOwnWindow(WindowDescriptor window) =>
+        Policy == WindowCenteringPolicy.Manual &&
+        AllowedManualOwnWindowHandle != IntPtr.Zero &&
+        window.Handle == AllowedManualOwnWindowHandle;
 
     public bool IsEligible(WindowDescriptor window) => Evaluate(window).IsEligible;
 }

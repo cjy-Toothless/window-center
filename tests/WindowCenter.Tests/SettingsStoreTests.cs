@@ -31,6 +31,7 @@ public class SettingsStoreTests
             ExcludedPrograms = ["Chrome", " C:\\Apps\\Notepad.EXE ", "chrome.exe", "calc"],
             RunAtLogin = true,
             RunAsAdministrator = true,
+            AllowManualSelfCentering = true,
         };
 
         var result = store.Save(input);
@@ -47,6 +48,7 @@ public class SettingsStoreTests
         Assert.Equal(expectedExcluded, saved.ExcludedPrograms);
         Assert.True(saved.RunAtLogin);
         Assert.True(saved.RunAsAdministrator);
+        Assert.True(saved.AllowManualSelfCentering);
 
         var bytes = File.ReadAllBytes(path);
         Assert.False(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF);
@@ -57,6 +59,7 @@ public class SettingsStoreTests
         Assert.Contains("\"hotkey\": \"Ctrl+Shift+F12\"", text);
         Assert.Contains("\"runAtLogin\": true", text);
         Assert.Contains("\"runAsAdministrator\": true", text);
+        Assert.Contains("\"allowManualSelfCentering\": true", text);
         Assert.Contains("\"version\": 1", text);
         Assert.DoesNotContain("\"Version\"", text);
         Assert.DoesNotContain("\"auto_center_enabled\"", text);
@@ -65,12 +68,13 @@ public class SettingsStoreTests
         var root = document.RootElement;
         Assert.Equal(JsonValueKind.Object, root.ValueKind);
         var propertyNames = root.EnumerateObject().Select(static property => property.Name).OrderBy(static name => name, StringComparer.Ordinal).ToArray();
-        Assert.Equal(["autoCenterEnabled", "excludedPrograms", "hotkey", "runAsAdministrator", "runAtLogin", "version"], propertyNames);
+        Assert.Equal(["allowManualSelfCentering", "autoCenterEnabled", "excludedPrograms", "hotkey", "runAsAdministrator", "runAtLogin", "version"], propertyNames);
         Assert.Equal(1, root.GetProperty("version").GetInt32());
         Assert.True(root.GetProperty("autoCenterEnabled").GetBoolean());
         Assert.Equal("Ctrl+Shift+F12", root.GetProperty("hotkey").GetString());
         Assert.True(root.GetProperty("runAtLogin").GetBoolean());
         Assert.True(root.GetProperty("runAsAdministrator").GetBoolean());
+        Assert.True(root.GetProperty("allowManualSelfCentering").GetBoolean());
         Assert.Equal(
             expectedExcluded,
             root.GetProperty("excludedPrograms").EnumerateArray().Select(static item => item.GetString()).ToArray());

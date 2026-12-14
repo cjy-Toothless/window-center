@@ -1,6 +1,6 @@
 # WindowCenter
 
-维护 Windows 托盘窗口居中工具并保持手动热键、自动居中、屏幕点选排除、可选管理员启动、Fluent 设置界面和双版本发布可构建、可验证。
+维护 Windows 托盘窗口居中工具并保持手动热键（含可选的设置窗口自身居中）、自动居中、屏幕点选排除、可选管理员启动、Fluent 设置界面和双版本发布可构建、可验证。
 
 ## 目录地图
 
@@ -16,7 +16,7 @@
 
 - 运行 `dotnet restore WindowCenter.sln` 还原依赖。
 - 在项目根运行 `dotnet build WindowCenter.sln -c Release --nologo --verbosity minimal` 构建全套项目，产物在各自 `bin/Release/`。
-- 运行 `dotnet test tests/WindowCenter.Tests/WindowCenter.Tests.csproj -c Release --nologo --verbosity minimal`，要求退出码 0、350 项通过。
+- 运行 `dotnet test tests/WindowCenter.Tests/WindowCenter.Tests.csproj -c Release --nologo --verbosity minimal`，要求退出码 0、366 项通过。
 - 启动 `.\dist\win-x64\self-contained\WindowCenter.exe` 或 `.\dist\win-x64\framework-dependent\WindowCenter.exe`；附加 `--settings` 可直接打开设置。
 - 运行 `dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained true --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/self-contained` 发布自包含版。
 - 运行 `dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained false --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/framework-dependent` 发布精简依赖版。
@@ -40,6 +40,7 @@
 - 让点下的窗口解析通过 `WindowNative.TryGetWindowUnderPoint(point, maskWindow, ...)` 传入 Catcher 句柄：查询瞬间在遮罩上挖 1×1 区域并调用 `WindowFromPoint`，结束后 `SetWindowRgn(NULL)` 恢复；不要退回只用矩形/Z 序判断（逐像素透明的置顶窗口会误判）。
 - 只在用户启用了 `RunAsAdministrator` 且账户为 Limited 管理员令牌时用 `ShellExecuteExW(verb="runas")` 重启自身；子进程带 `--elevated`/`--wait-for-pid`，在创建单实例互斥器前等待父进程退出。标准账户禁用该选项，启动时把偏好归零。
 - 用 `Mutex.OpenExisting` 的只读探测在请求提升前发现已有实例（提升实例的互斥器对普通探测返回拒绝访问时按“已存在”处理）。
+- 只在 `AllowManualSelfCentering` 为真时向 `PlacementService.CenterAsync(hwnd, allowedManualOwnWindowHandle, token)` 传入当前设置窗体的句柄；`IntPtr.Zero` 和其他句柄一律排除。自动居中路径传零，点选 Catcher/Frame/Hint 不得获得手动自身授权。
 
 ## 边界
 
@@ -53,13 +54,14 @@
 
 ## 验证标准
 
-- 执行单元测试命令，确认失败 0、通过 350、退出码 0。
+- 执行单元测试命令，确认失败 0、通过 366、退出码 0。
 - 执行 Release 整包构建，确认 0 警告、0 错误、退出码 0。
 - 执行探针 `placement`、`auto`、`oversized`，确认检查数分别 17、58、17 全部通过且退出码 0。
 - 执行探针 `elevation`，确认 5/5 通过且退出码 0；用真实鼠标点击完成点选 E2E：加入、重复只提示不改 JSON、右键/Esc 取消、点任务栏保持点选且不改名单；点选后自动开启时被排除程序的新窗口不移动、非排除对照窗口被居中。
 - 用 `--data-dir` 隔离设置复测管理员启动：开关触发父子进程切换且子进程 `elevated=True elevationType=2`、启动时自动提升、单实例提示不再触发提升；真实设置哈希与 HKCU Run 不变。
 - 启动两个发布物并核对隔离 `%LOCALAPPDATA%\WindowCenter\logs\window-center.log` 出现“窗口居中已启动”；确认进程可响应。
 - 实测自动模式，确认真实跨进程窗口的 DWM 可见矩形偏差 ≤1px、尺寸不变，并确认日志无警告。
+- 用真实 Ctrl+Alt+C 验证“手动居中自身窗口”：关闭时先手动移到偏心位置的设置窗口不移动且日志为 `NotEligible`；开启后同一窗口经 `DwmGetWindowAttribute` 核验可见矩形偏差 `(0,0)`；再次关闭恢复不移动；开启状态下重启后开关仍为 true 且再次居中成功；点选遮罩为前台时即使开启也不移动，取消点选后设置窗恢复。
 - 操作设置 UIA 开关、排除项、快捷键、启动项并检查设置 JSON；临时 HKCU Run 值在测试后必须不存在。
 - 核对 `git status`、源码编码、发布体积和进程列表，清理 `DataCache` 中本轮临时文件。
 
@@ -76,4 +78,6 @@
 - `WindowFromPoint` 会跳过逐像素透明或带 Region 的置顶分层窗口（如 NVIDIA Overlay），而单纯按 Z 序+矩形枚举会把它们误判为可点窗口；必须先对遮罩做 1 像素窗形挖孔再调用 `WindowFromPoint`。
 - 测试 `--target` 用 `Start-Process -WindowStyle Hidden` 启动时，窗口显示不会触发自动引擎的新窗口路径；验证自动居中改用普通启动。点选 E2E 中目标创建后不要再用 CUA 激活别的窗口，否则 DSH 等窗口会盖住目标，Windows 的 Z 序会改变。
 - 以管理员运行时，普通权限的 CUA 对该设置窗口只允许截图（`PERMISSION_DENIED`）；验证令牌、日志和隔离设置文件，不要依赖 UIA。
+- CUA 的窗口级按键不会发送系统全局热键；验证真实注册热键用独立进程调用 `user32!keybd_event` 或 `SendInput` 按 Ctrl、Alt、C 的按下/抬起，并先激活设置窗口或确认 `GetForegroundWindow` 为该窗体。
+- “手动居中自身窗口”的授权必须绑定设置窗体的具体 HWND；不要以 `IsOwnProcess` 整体放行，否则点选器全屏 Catcher 也会被手动热键移动。`AllowManualSelfCentering` 为设置偏好字段，`WindowCenterSettings.CurrentVersion`（JSON schema version）仍为 1。
 - PowerShell 是 DPI 不感知进程，`GetWindowRect` 等返回逻辑像素；物理像素坐标一律以 PerMonitorV2 探针或先调用 `SetProcessDpiAwarenessContext` 的进程输出为准。

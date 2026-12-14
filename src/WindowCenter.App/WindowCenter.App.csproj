@@ -23,9 +23,9 @@
     <Product>窗口居中</Product>
     <AssemblyTitle>窗口居中</AssemblyTitle>
     <Description>把 Windows 窗口放到你正在看的屏幕中央。</Description>
-    <Version>1.1.0</Version>
-    <FileVersion>1.1.0.0</FileVersion>
-    <InformationalVersion>1.1.0</InformationalVersion>
+    <Version>1.2.0</Version>
+    <FileVersion>1.2.0.0</FileVersion>
+    <InformationalVersion>1.2.0</InformationalVersion>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
     <DebugType>embedded</DebugType>

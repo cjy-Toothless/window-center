@@ -135,7 +135,17 @@ public sealed class PlacementService
     }
 
     /// <summary>手动居中指定窗口；只在通过手动策略时执行，异常与取消都以结果返回。</summary>
-    public async Task<PlacementResult> CenterAsync(IntPtr hwnd, CancellationToken cancellationToken = default)
+    public Task<PlacementResult> CenterAsync(IntPtr hwnd, CancellationToken cancellationToken = default)
+        => CenterAsync(hwnd, IntPtr.Zero, cancellationToken);
+
+    /// <summary>
+    /// 手动居中指定窗口，并可选地只放行一个自身窗口句柄。仅当调用方已确认用户开启了手动居中自身窗口，
+    /// 且句柄确为本工具设置窗口时才传入；零保持排除全部自身窗口，自动居中路径从不传入句柄。
+    /// </summary>
+    public async Task<PlacementResult> CenterAsync(
+        IntPtr hwnd,
+        IntPtr allowedManualOwnWindowHandle,
+        CancellationToken cancellationToken = default)
     {
         try
         {
@@ -152,7 +162,7 @@ public sealed class PlacementService
                 return CreateResult(PlacementStatus.NoTarget, hwnd, "没有可居中的目标窗口。");
             }
 
-            return await CenterManualOnUiAsync(hwnd, cancellationToken);
+            return await CenterManualOnUiAsync(hwnd, allowedManualOwnWindowHandle, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -230,6 +240,7 @@ public sealed class PlacementService
                     hwnd,
                     excludedPrograms ?? new ExcludedProgramSet(),
                     WindowCenteringPolicy.Automatic,
+                    IntPtr.Zero,
                     operation.Cts.Token);
             }
             finally
@@ -253,7 +264,10 @@ public sealed class PlacementService
         }
     }
 
-    private async Task<PlacementResult> CenterManualOnUiAsync(IntPtr hwnd, CancellationToken cancellationToken)
+    private async Task<PlacementResult> CenterManualOnUiAsync(
+        IntPtr hwnd,
+        IntPtr allowedManualOwnWindowHandle,
+        CancellationToken cancellationToken)
     {
         IncrementManualIntent(hwnd);
         var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -283,6 +297,7 @@ public sealed class PlacementService
                 hwnd,
                 excluded,
                 WindowCenteringPolicy.Manual,
+                allowedManualOwnWindowHandle,
                 operation.Cts.Token);
         }
         finally
@@ -310,9 +325,10 @@ public sealed class PlacementService
         IntPtr hwnd,
         ExcludedProgramSet excludedPrograms,
         WindowCenteringPolicy policy,
+        IntPtr allowedManualOwnWindowHandle,
         CancellationToken cancellationToken)
     {
-        var evaluator = new WindowEligibilityEvaluator(excludedPrograms, policy);
+        var evaluator = new WindowEligibilityEvaluator(excludedPrograms, policy, allowedManualOwnWindowHandle);
 
         if (!WindowNative.TryDescribe(hwnd, out var initial))
         {

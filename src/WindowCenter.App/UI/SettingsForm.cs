@@ -29,6 +29,7 @@ public sealed class SettingsForm : Form
         ExcludeRemove,
         Startup,
         AdminRights,
+        ManualSelfCentering,
     }
 
     private readonly ISettingsHost _host;
@@ -48,6 +49,8 @@ public sealed class SettingsForm : Form
     private readonly Label _autoCaption = new();
     private readonly Label _autoFeedbackLabel = new();
     private readonly Label _hotkeyTitle = new();
+    private readonly Label _selfCenterTitle = new();
+    private readonly Label _selfCenterCaption = new();
     private readonly Label _excludedTitle = new();
     private readonly Label _excludedCountLabel = new();
     private readonly Label _excludeFeedbackLabel = new();
@@ -55,7 +58,9 @@ public sealed class SettingsForm : Form
     private readonly Label _adminTitle = new();
     private readonly Label _adminCaption = new();
     private readonly Panel _behaviorDivider = new();
+    private readonly Panel _selfCenterDivider = new();
     private readonly FluentSwitch _autoSwitch = new() { Name = "autoCenterSwitch" };
+    private readonly FluentSwitch _selfCenterSwitch = new() { Name = "allowManualSelfCenteringSwitch" };
     private readonly FluentSwitch _startupSwitch = new() { Name = "runAtLoginSwitch" };
     private readonly FluentSwitch _adminSwitch = new() { Name = "runAsAdministratorSwitch" };
     private readonly FluentButton _resetHotkeyButton = new() { Name = "resetHotkeyButton" };
@@ -440,6 +445,8 @@ public sealed class SettingsForm : Form
         InitializeLabel(_autoCaption, "autoCaption", "新窗口稳定出现后，自动居中到你正在看的屏幕。", UiFonts.Caption);
         InitializeLabel(_autoFeedbackLabel, "autoFeedback", string.Empty, UiFonts.Caption);
         InitializeLabel(_hotkeyTitle, "hotkeyTitle", "快捷键", UiFonts.RowTitle);
+        InitializeLabel(_selfCenterTitle, "selfCenterTitle", "手动居中自身窗口", UiFonts.RowTitle);
+        InitializeLabel(_selfCenterCaption, "selfCenterCaption", "开启后，热键和托盘也能居中本设置窗口。", UiFonts.Caption);
         InitializeLabel(_excludedTitle, "excludedTitle", "排除的应用", UiFonts.CardTitle);
         InitializeLabel(_excludedCountLabel, "excludedCount", "暂无排除项", UiFonts.Caption, ContentAlignment.MiddleRight);
         InitializeLabel(_excludeFeedbackLabel, "excludeFeedback", ExcludeHint, UiFonts.Caption);
@@ -448,6 +455,7 @@ public sealed class SettingsForm : Form
         InitializeLabel(_adminCaption, "adminCaption", "以普通权限运行。", UiFonts.Caption);
 
         _autoCaption.ForeColor = _palette.TextSecondary;
+        _selfCenterCaption.ForeColor = _palette.TextSecondary;
         _excludedCountLabel.ForeColor = _palette.TextSecondary;
         _excludeFeedbackLabel.ForeColor = _palette.TextTertiary;
         _adminCaption.ForeColor = _palette.TextSecondary;
@@ -456,11 +464,19 @@ public sealed class SettingsForm : Form
         _behaviorDivider.Name = "behaviorDivider";
         _behaviorDivider.TabStop = false;
         _behaviorDivider.BackColor = _palette.Divider;
+        _selfCenterDivider.Name = "selfCenterDivider";
+        _selfCenterDivider.TabStop = false;
+        _selfCenterDivider.BackColor = _palette.Divider;
 
         _autoSwitch.AccessibleName = "自动居中";
         _autoSwitch.AccessibleDescription = "开启或关闭新窗口自动居中";
         _autoSwitch.TabIndex = 0;
         _autoSwitch.Size = new Size(56, 34);
+
+        _selfCenterSwitch.AccessibleName = "手动居中自身窗口";
+        _selfCenterSwitch.AccessibleDescription = "关闭时手动热键和托盘均跳过本工具设置窗口；开启后仅手动触发可居中该窗口，自动居中仍不移动本工具";
+        _selfCenterSwitch.TabIndex = 3;
+        _selfCenterSwitch.Size = new Size(56, 34);
 
         _startupSwitch.AccessibleName = "登录 Windows 时启动";
         _startupSwitch.AccessibleDescription = "登录 Windows 后自动运行窗口居中";
@@ -526,6 +542,7 @@ public sealed class SettingsForm : Form
         {
             _behaviorGlyph, _behaviorTitle, _autoTitle, _autoCaption, _autoSwitch, _autoFeedbackLabel,
             _behaviorDivider, _hotkeyTitle, _resetHotkeyButton, _hotkeyRecorder,
+            _selfCenterDivider, _selfCenterTitle, _selfCenterCaption, _selfCenterSwitch,
         });
         _excludedCard.Controls.AddRange(new Control[]
         {
@@ -538,6 +555,7 @@ public sealed class SettingsForm : Form
         Controls.AddRange(new Control[] { _behaviorCard, _excludedCard, _footerCard });
 
         _autoSwitch.CheckedChanged += OnAutoSwitchCheckedChanged;
+        _selfCenterSwitch.CheckedChanged += OnSelfCenterSwitchCheckedChanged;
         _startupSwitch.CheckedChanged += OnStartupSwitchCheckedChanged;
         _adminSwitch.CheckedChanged += OnAdminSwitchCheckedChanged;
         _hotkeyRecorder.GestureSubmitted += OnHotkeyGestureSubmitted;
@@ -592,13 +610,13 @@ public sealed class SettingsForm : Form
         _animations = animationsEnabled;
         BackColor = palette.WindowBackdrop;
 
-        foreach (var label in new[] { _behaviorTitle, _autoTitle, _hotkeyTitle, _excludedTitle, _startupLabel, _adminTitle })
+        foreach (var label in new[] { _behaviorTitle, _autoTitle, _hotkeyTitle, _selfCenterTitle, _excludedTitle, _startupLabel, _adminTitle })
         {
             label.BackColor = palette.Surface;
             label.ForeColor = palette.TextPrimary;
         }
 
-        foreach (var label in new[] { _autoCaption, _excludedCountLabel, _adminCaption })
+        foreach (var label in new[] { _autoCaption, _selfCenterCaption, _excludedCountLabel, _adminCaption })
         {
             label.BackColor = palette.Surface;
             label.ForeColor = palette.TextSecondary;
@@ -609,6 +627,7 @@ public sealed class SettingsForm : Form
         _excludeFeedbackLabel.BackColor = palette.Surface;
         _excludeFeedbackLabel.ForeColor = ToneColor(_excludeFeedbackTone);
         _behaviorDivider.BackColor = palette.Divider;
+        _selfCenterDivider.BackColor = palette.Divider;
 
         ThemePropagation.Apply(this, palette, animationsEnabled);
         Invalidate();
@@ -635,6 +654,18 @@ public sealed class SettingsForm : Form
         }
 
         TryApply(_settings with { RunAtLogin = _startupSwitch.Checked }, ApplySource.Startup);
+    }
+
+    private void OnSelfCenterSwitchCheckedChanged(object? sender, EventArgs e)
+    {
+        if (_syncing || _applying)
+        {
+            return;
+        }
+
+        TryApply(
+            _settings with { AllowManualSelfCentering = _selfCenterSwitch.Checked },
+            ApplySource.ManualSelfCentering);
     }
 
     private void OnAdminSwitchCheckedChanged(object? sender, EventArgs e)
@@ -984,6 +1015,7 @@ public sealed class SettingsForm : Form
 
             case ApplySource.Startup:
             case ApplySource.AdminRights:
+            case ApplySource.ManualSelfCentering:
                 if (_bannerVisible && !_bannerIsHostMessage)
                 {
                     ShowBanner(null, FeedbackTone.Neutral, hostMessage: false);
@@ -1021,6 +1053,7 @@ public sealed class SettingsForm : Form
 
             case ApplySource.Startup:
             case ApplySource.AdminRights:
+            case ApplySource.ManualSelfCentering:
                 ShowBanner(message, FeedbackTone.Error, hostMessage: false);
                 break;
 
@@ -1045,6 +1078,10 @@ public sealed class SettingsForm : Form
         {
             _autoSwitch.Checked = settings.AutoCenterEnabled;
             _autoSwitch.AccessibleDescription = settings.AutoCenterEnabled ? "自动居中已开启" : "自动居中已关闭";
+            _selfCenterSwitch.Checked = settings.AllowManualSelfCentering;
+            _selfCenterSwitch.AccessibleDescription = settings.AllowManualSelfCentering
+                ? "手动可居中本工具设置窗口已开启；自动居中仍不移动本工具"
+                : "手动可居中本工具设置窗口已关闭";
             _startupSwitch.Checked = settings.RunAtLogin;
             _startupSwitch.AccessibleDescription = settings.RunAtLogin ? "登录 Windows 时启动已开启" : "登录 Windows 时启动已关闭";
 
@@ -1349,6 +1386,15 @@ public sealed class SettingsForm : Form
 
         _hotkeyRecorder.SetBounds(innerX, offset, innerWidth, Px(64f));
         offset += Px(64f);
+
+        offset += Px(10f);
+        _selfCenterDivider.SetBounds(innerX, offset, innerWidth, dividerHeight);
+        offset += dividerHeight + Px(10f);
+        _selfCenterTitle.SetBounds(innerX, offset, innerWidth - Px(68f), Px(22f));
+        _selfCenterCaption.SetBounds(innerX, offset + Px(21f), innerWidth - Px(68f), Px(18f));
+        _selfCenterSwitch.Size = new Size(Px(56f), Px(34f));
+        _selfCenterSwitch.Location = new Point(width - Px(CardPadding) - _selfCenterSwitch.Width, offset + Px(4f));
+        offset += Px(42f);
 
         var height = offset + Px(14f);
         _behaviorCard.SetBounds(x, cardTop, width, height);
