@@ -1,0 +1,62 @@
+# WindowCenter
+
+维护 Windows 托盘窗口居中工具并保持手动热键、自动居中、Fluent 设置界面和双版本发布可构建、可验证。
+
+## 目录地图
+
+- 从 `src/WindowCenter.Core/` 阅读纯逻辑：居中几何、窗口资格、排除名单、自动状态机、快捷键和设置存储。
+- 从 `src/WindowCenter.App/Program.cs`、`TrayApplicationContext.cs` 阅读托盘宿主、设置事务、消息循环延迟初始化和退出清理。
+- 从 `src/WindowCenter.App/Native/`、`Services/`、`Infrastructure/` 阅读 Win32 适配、放置核验、事件协调、热键、启动项、单实例和日志。
+- 从 `src/WindowCenter.App/UI/` 阅读主题、自绘控件、设置窗体和菜单工厂；资源在 `Assets/`。
+- 从 `tests/WindowCenter.Tests/` 阅读 xUnit 测试；从 `tests/WindowCenter.Probe/` 运行真实跨进程窗口探针。
+- 从 `dist/win-x64/` 取发布物，从 `docs/` 取实机截图，从 `README.md` 阅读用户说明。
+
+## 命令
+
+- 运行 `dotnet restore WindowCenter.sln` 还原依赖。
+- 在项目根运行 `dotnet build WindowCenter.sln -c Release --nologo --verbosity minimal` 构建全套项目，产物在各自 `bin/Release/`。
+- 运行 `dotnet test tests/WindowCenter.Tests/WindowCenter.Tests.csproj -c Release --nologo --verbosity minimal`，要求退出码 0、292 项通过。
+- 启动 `.\dist\win-x64\self-contained\WindowCenter.exe` 或 `.\dist\win-x64\framework-dependent\WindowCenter.exe`；附加 `--settings` 可直接打开设置。
+- 运行 `dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained true --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/self-contained` 发布自包含版。
+- 运行 `dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained false --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/framework-dependent` 发布精简依赖版。
+- 运行 `.\tests\WindowCenter.Probe\bin\Release\net10.0-windows\WindowCenter.Probe.exe placement --out DataCache\window-center-probe\placement.json`、同程序的 `auto` 与 `oversized` 子命令验收真实窗口；要求各项 `passed=true`、退出码 0。
+- 更新发布前运行 `.\tests\WindowCenter.Probe\bin\Release\net10.0-windows\WindowCenter.Probe.exe inspect --spawn` 自检探针环境。
+
+## 代码约定
+
+- 将窗口调用、WinEvent 钩子和计时器保留在创建它们的 UI 线程；需要异步续体时依赖 WinForms 同步上下文，不加 `ConfigureAwait(false)`。
+- 等 `Application.Idle` 首次触发后再在 `TrayApplicationContext.InitializeHost()` 创建服务，保证托盘无主窗体时已安装正确的同步上下文。
+- 将 Win32 P/Invoke 与坐标查询集中在 `Native/`，将阻塞风险封装为 `PlacementResult`，不让 UI 与设置窗体直接调用系统存储。
+- 让 `SettingsForm` 只通过 `ISettingsHost` 读写；每次改动经 `Apply` 原子提交，任何失败都恢复旧设置并向用户显示内联消息。
+- 保持 `WindowNative` 的进程名缓存只缓存仍存在的顶层窗口，并在完整枚举后清理消失句柄；不要把窗口标题或路径加入诊断。
+- 使用 UTF-8 无 BOM 和 LF；新增 P/Invoke 用 Unicode 入口及适合 x64 的签名。
+- 保持发布为未裁剪单文件；自包含版不要启用单文件压缩或 ReadyToRun，保留实测低工作集的发布参数。
+
+## 边界
+
+- 禁止安装服务、驱动、全局输入钩子或向其他进程注入代码。
+- 禁止自动提权、绕过 UIPI、还原最大最小化窗口或擅自改变窗口大小。
+- 禁止记录窗口标题、文档名、剪贴板、键盘输入或加入联网、遥测、自动更新。
+- 禁止在取得确认前删除不属于本轮缓存的文件。
+- 禁止把真实 Mica 客户区或未实跑的硬件、权限路径写成已验证。
+- 禁止在设置应用失败后仍把内存设置更新为新值；回滚注册表启动项和旧快捷键。
+
+## 验证标准
+
+- 执行单元测试命令，确认失败 0、通过 292、退出码 0。
+- 执行 Release 整包构建，确认 0 警告、0 错误、退出码 0。
+- 执行探针 `placement`、`auto`、`oversized`，确认检查数分别 17、58、17 全部通过且退出码 0。
+- 启动两个发布物并核对隔离 `%LOCALAPPDATA%\WindowCenter\logs\window-center.log` 出现“窗口居中已启动”；确认进程可响应。
+- 实测自动模式，确认真实跨进程窗口的 DWM 可见矩形偏差 ≤1px、尺寸不变，并确认日志无警告。
+- 操作设置 UIA 开关、排除项、快捷键、启动项并检查设置 JSON；临时 HKCU Run 值在测试后必须不存在。
+- 核对 `git status`、源码编码、发布体积和进程列表，清理 `DataCache` 中本轮临时文件。
+
+## 已知坑
+
+- 在 `Application.Run` 前直接 `new` 服务会让自动居中续体在线程池恢复并报“当前不在 UI 线程上，不能执行窗口调用”；必须使用延迟初始化版本。
+- 在 PowerShell 或非 DPI 感知进程里调用 `SetWindowPos` 会被系统缩放坐标；用 Probe 的独立 DWM/PInvoke 读数或 PerMonitorV2 应用测试，别把缩放误判成产品偏移。
+- 用 `Start-Process` 启动控制台探针会另开 Windows Terminal，而自动模式会把它当普通新窗口处理并可能记录无害失败；探针验收用 `-NoNewWindow` 或独立预期。
+- 自包含单文件启用压缩或 ReadyToRun 的试验版工作集更高或启动不稳定；最终采用未压缩、未 ReadyToRun 的自包含单文件。
+- 精简版发布设置 `EnableCompressionInSingleFile=true` 会报 `NETSDK1176`，框架依赖发布不要启用该压缩属性。
+- WinForms 的 `Control.AccessibleName`/`AccessibleDescription` 不是 virtual，不要 override 它们；通过属性赋值和无障碍对象实现。
+- GDI WinForms 请求 DWM Mica 属性成功不代表真实材质出现；本机探测到客户区不呈现 Mica，因此保留实色回退并如实说明。
