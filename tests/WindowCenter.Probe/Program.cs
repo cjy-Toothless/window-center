@@ -146,6 +146,9 @@ internal static class DriverHost
                 "oversized" => await PlacementCommand.RunOversizedAsync(cli, report, tempDir),
                 "auto" => await AutoCommand.RunAsync(cli, report, tempDir),
                 "inspect" => await InspectCommand.RunAsync(cli, report, tempDir),
+                "input" => InputCommand.Run(cli, report),
+                "capture" => CaptureCommand.Run(cli, report),
+                "elevation" => ElevationCommand.Run(cli, report),
                 _ => throw new CliUsageException($"未知模式：{mode}"),
             };
         }

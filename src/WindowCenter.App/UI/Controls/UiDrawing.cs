@@ -15,6 +15,8 @@ internal enum UiGlyph
     Info,
     Warning,
     Error,
+    Pick,
+    Admin,
 }
 
 /// <summary>圆角路径、文字渲染与 DPI 逻辑单位转换的绘制助手。</summary>
@@ -205,6 +207,34 @@ internal static class UiDrawing
                         g.DrawLine(pen, x + (s * 0.5f), y + (s * 0.38f), x + (s * 0.5f), y + (s * 0.58f));
                         var d = stroke * 1.05f;
                         g.FillEllipse(brush, x + (s * 0.5f) - (d / 2f), y + (s * 0.70f) - (d / 2f), d, d);
+                        break;
+                    }
+
+                case UiGlyph.Pick:
+                    {
+                        var circle = new RectangleF(x + (s * 0.22f), y + (s * 0.22f), s * 0.56f, s * 0.56f);
+                        g.DrawEllipse(pen, circle);
+                        g.DrawLine(pen, x + (s * 0.5f), y + (s * 0.05f), x + (s * 0.5f), y + (s * 0.22f));
+                        g.DrawLine(pen, x + (s * 0.5f), y + (s * 0.78f), x + (s * 0.5f), y + (s * 0.95f));
+                        g.DrawLine(pen, x + (s * 0.05f), y + (s * 0.5f), x + (s * 0.22f), y + (s * 0.5f));
+                        g.DrawLine(pen, x + (s * 0.78f), y + (s * 0.5f), x + (s * 0.95f), y + (s * 0.5f));
+                        break;
+                    }
+
+                case UiGlyph.Admin:
+                    {
+                        g.DrawLines(pen, new[]
+                        {
+                            new PointF(x + (s * 0.5f), y + (s * 0.09f)),
+                            new PointF(x + (s * 0.84f), y + (s * 0.22f)),
+                            new PointF(x + (s * 0.82f), y + (s * 0.52f)),
+                            new PointF(x + (s * 0.72f), y + (s * 0.72f)),
+                            new PointF(x + (s * 0.5f), y + (s * 0.93f)),
+                            new PointF(x + (s * 0.28f), y + (s * 0.72f)),
+                            new PointF(x + (s * 0.18f), y + (s * 0.52f)),
+                            new PointF(x + (s * 0.16f), y + (s * 0.22f)),
+                            new PointF(x + (s * 0.5f), y + (s * 0.09f)),
+                        });
                         break;
                     }
             }

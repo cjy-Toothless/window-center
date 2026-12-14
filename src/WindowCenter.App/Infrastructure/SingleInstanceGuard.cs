@@ -60,6 +60,32 @@ public sealed class SingleInstanceGuard : IDisposable
 
     public bool IsDisposed => _disposed;
 
+    /// <summary>
+    /// 只读探测会话内是否已有实例，不创建也不持有互斥器。访问被拒（通常是已有一个提升权限的实例）
+    /// 按“已存在”处理；其他异常按“未发现”处理，交给随后真正的构造流程。
+    /// </summary>
+    public static bool IsInstanceRunning(string? mutexName = null)
+    {
+        var name = NormalizeMutexName(mutexName);
+        try
+        {
+            using var existing = Mutex.OpenExisting(name);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>释放互斥器。主实例会先尝试 ReleaseMutex，再关闭句柄；可重复调用。</summary>
     public void Dispose()
     {

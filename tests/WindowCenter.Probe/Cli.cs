@@ -10,7 +10,7 @@ internal sealed class CliUsageException : Exception
     }
 }
 
-internal sealed record TargetOptions(int X, int Y, int Width, int Height, string ReadyPath);
+internal sealed record TargetOptions(int X, int Y, int Width, int Height, string ReadyPath, bool NoActivate = false);
 
 internal sealed class CliOptions
 {
@@ -25,6 +25,14 @@ internal sealed class CliOptions
     public long? Hwnd { get; set; }
 
     public bool Spawn { get; set; }
+
+    public bool NoActivate { get; set; }
+
+    public string? ClickButton { get; set; }
+
+    public string? KeyName { get; set; }
+
+    public string? ImagePath { get; set; }
 
     public int? X { get; set; }
 
@@ -60,9 +68,17 @@ internal static class Cli
         "      只读检查已有窗口：GetWindowRect、DWM 扩展边框、鼠标所在显示器工作区、中心误差与是否居中。",
         "  WindowCenter.Probe.exe inspect --spawn [--x <x> --y <y> --width <w> --height <h>] [--out <json>]",
         "      临时启动一个自有目标窗口做同样检查，检查完立即关闭它（方便自检 inspect 本身）。",
-        "  WindowCenter.Probe.exe --target --x <x> --y <y> --width <w> --height <h> --ready <file>",
+        "  WindowCenter.Probe.exe --target --x <x> --y <y> --width <w> --height <h> --ready <file> [--no-activate]",
         "      子进程模式：显示一个 Sizable 顶层 WinForms Form（外矩形=指定 x/y/宽/高），",
         "      把 {\"pid\":...,\"hwnd\":...} 原子写入 ready 文件，然后等待父进程发送 WM_CLOSE。",
+        "      --no-activate 让目标窗口显示但不抢前台，用于在拾取器点选期间创建目标。",
+        "  WindowCenter.Probe.exe input --click left|right --x <物理x> --y <物理y> [--out <json>]",
+        "      用 SendInput 发送一次真实鼠标点击（绝对坐标，DPI 无关）；也可用 --key escape 发送真实 Esc。",
+        "      只用于验证屏幕点选拾取器；调用方必须自行确认目标坐标处的置顶窗口是预期的。",
+        "  WindowCenter.Probe.exe capture --image <png> [--out <json>]",
+        "      用 PerMonitorV2 的 CopyFromScreen 截取整个虚拟屏幕（物理像素），只用于界面自检。",
+        "  WindowCenter.Probe.exe elevation [--out <json>]",
+        "      只读报告当前进程的令牌提升状态，并核对管理员重启参数构造器的若干样例。",
         "  WindowCenter.Probe.exe --help",
         "      显示本帮助。",
         string.Empty,
@@ -71,6 +87,9 @@ internal static class Cli
         "  --hwnd <值>    inspect 的目标句柄：十进制或 0x 十六进制。",
         "  --spawn        inspect 临时启动并检查自己的目标窗口。",
         "  --x/--y/--width/--height    --target 必填；inspect --spawn 可选（默认取鼠标工作区偏置位置）。",
+        "  --click left|right    input 模式：要发送的真实鼠标点击（必须显式指定）。",
+        "  --key escape          input 模式：发送一次真实 Esc。",
+        "  --image <png>         capture 模式：截图输出文件；--out 仍是 JSON 报告路径。",
         "  --help, -h     显示帮助。",
         string.Empty,
         "退出码: 0=全部通过/检查成功；1=断言失败；2=用法或环境/探针前置条件失败。",
@@ -138,6 +157,10 @@ internal static class Cli
                     EnsureNoInlineValue(name, inlineValue);
                     options.Spawn = true;
                     break;
+                case "--no-activate":
+                    EnsureNoInlineValue(name, inlineValue);
+                    options.NoActivate = true;
+                    break;
                 case "--out":
                     options.OutPath = Path.GetFullPath(TakeValue());
                     break;
@@ -155,6 +178,15 @@ internal static class Cli
                     break;
                 case "--height":
                     options.Height = ParsePositiveInt(name, TakeValue());
+                    break;
+                case "--click":
+                    options.ClickButton = TakeValue().ToLowerInvariant();
+                    break;
+                case "--key":
+                    options.KeyName = TakeValue().ToLowerInvariant();
+                    break;
+                case "--image":
+                    options.ImagePath = Path.GetFullPath(TakeValue());
                     break;
                 case "--ready":
                     options.Ready = TakeValue();
@@ -186,13 +218,18 @@ internal static class Cli
                 throw new CliUsageException("--target 的 --width/--height 必须在 1..32000 之间。");
             }
 
-            options.Target = new TargetOptions(options.X.Value, options.Y.Value, options.Width.Value, options.Height.Value, options.Ready!);
+            options.Target = new TargetOptions(options.X.Value, options.Y.Value, options.Width.Value, options.Height.Value, options.Ready!, options.NoActivate);
             return options;
+        }
+
+        if (options.NoActivate)
+        {
+            throw new CliUsageException("--no-activate 只能与 --target 一起使用。");
         }
 
         if (positionals.Count == 0)
         {
-            throw new CliUsageException("缺少模式（placement / auto / oversized / inspect）或 --target。使用 --help 查看帮助。");
+            throw new CliUsageException("缺少模式（placement / auto / oversized / inspect / input / capture / elevation）或 --target。使用 --help 查看帮助。");
         }
 
         if (positionals.Count > 1)
@@ -201,12 +238,60 @@ internal static class Cli
         }
 
         options.Mode = positionals[0].ToLowerInvariant();
-        if (options.Mode is not ("placement" or "auto" or "oversized" or "inspect"))
+        if (options.Mode is not ("placement" or "auto" or "oversized" or "inspect" or "input" or "capture" or "elevation"))
         {
             throw new CliUsageException($"未知模式：{positionals[0]}");
         }
 
-        if (options.Mode == "inspect")
+        if (options.Mode == "input")
+        {
+            if (options.ClickButton is null && options.KeyName is null)
+            {
+                throw new CliUsageException("input 需要 --click left|right 或 --key escape。");
+            }
+
+            if (options.ClickButton is not (null or "left" or "right"))
+            {
+                throw new CliUsageException("--click 只支持 left 或 right。");
+            }
+
+            if (options.KeyName is not (null or "escape"))
+            {
+                throw new CliUsageException("--key 目前只支持 escape。");
+            }
+
+            if (options.ClickButton is not null && (options.X is null || options.Y is null))
+            {
+                throw new CliUsageException("input --click 需要 --x 与 --y（物理像素屏幕坐标）。");
+            }
+
+            if (options.Hwnd is not null || options.Spawn || options.IsTarget)
+            {
+                throw new CliUsageException("input 不接受 --hwnd/--spawn/--target。");
+            }
+        }
+        else if (options.Mode == "capture")
+        {
+            if (options.ImagePath is null)
+            {
+                throw new CliUsageException("capture 需要 --image <png> 指定截图输出文件。");
+            }
+
+            if (options.Hwnd is not null || options.Spawn || options.X is not null || options.Y is not null
+                || options.ClickButton is not null || options.KeyName is not null)
+            {
+                throw new CliUsageException("capture 不接受 --hwnd/--spawn/--x/--y/--click/--key。");
+            }
+        }
+        else if (options.Mode == "elevation")
+        {
+            if (options.Hwnd is not null || options.Spawn || options.X is not null || options.Y is not null
+                || options.ClickButton is not null || options.KeyName is not null)
+            {
+                throw new CliUsageException("elevation 不接受 --hwnd/--spawn/--x/--y/--click/--key。");
+            }
+        }
+        else if (options.Mode == "inspect")
         {
             if (options.Hwnd is not null && options.Spawn)
             {

@@ -52,7 +52,7 @@ internal static class TargetHost
 
         try
         {
-            form = new Form
+            form = new TargetForm
             {
                 Name = "WindowCenterProbeTarget",
                 Text = $"WindowCenter Probe Target (PID {Environment.ProcessId})",
@@ -67,6 +67,7 @@ internal static class TargetHost
                 MinimumSize = Size.Empty,
                 MaximumSize = Size.Empty,
                 BackColor = Color.FromArgb(238, 240, 244),
+                NoActivate = options.NoActivate,
             };
 
             form.Shown += (_, _) =>
@@ -130,6 +131,29 @@ internal static class TargetHost
             }
             catch
             {
+            }
+        }
+    }
+
+    /// <summary>可选地不抢前台的顶层窗体：供拾取器验证在点选期间创建目标窗口。</summary>
+    private sealed class TargetForm : Form
+    {
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool NoActivate { get; set; }
+
+        protected override bool ShowWithoutActivation => NoActivate;
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                if (NoActivate)
+                {
+                    cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+                }
+
+                return cp;
             }
         }
     }

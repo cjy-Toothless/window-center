@@ -25,6 +25,12 @@ public interface ISettingsHost
     /// 不应抛出异常；若意外抛出，UI 会捕获、回滚到 <see cref="CurrentSettings"/> 并内联提示。
     /// </summary>
     SettingsApplyResult Apply(WindowCenterSettings updated);
+
+    /// <summary>当前进程是否运行在已提升的管理员令牌下。</summary>
+    bool IsElevated { get; }
+
+    /// <summary>当前账户能否自行提升为管理员（已提升，或拥有已过滤的管理员令牌）。</summary>
+    bool CanElevate { get; }
 }
 
 /// <summary>一次 Apply 的结果：是否成功、实际生效设置、供 UI 内联显示的中文消息。</summary>

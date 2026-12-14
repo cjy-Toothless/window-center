@@ -118,6 +118,57 @@ public sealed class SettingsStore
     }
 
     /// <summary>
+    /// 启动期只读取“以管理员身份运行”偏好，不产生任何副作用：不备份、不写回、不恢复默认值。
+    /// 文件缺失、无法读取、不是合法 JSON、字段缺失或类型不对时返回 false（按未启用处理），
+    /// 由随后的 <see cref="Load"/> 走正常的校验与恢复流程。
+    /// </summary>
+    public bool TryPeekRunAsAdministrator()
+    {
+        try
+        {
+            var attributes = File.GetAttributes(FilePath);
+            if ((attributes & FileAttributes.Directory) != 0)
+            {
+                return false;
+            }
+
+            var bytes = File.ReadAllBytes(FilePath);
+            ReadOnlySpan<byte> jsonBytes = bytes;
+            if (jsonBytes.Length >= 3 && jsonBytes[0] == 0xEF && jsonBytes[1] == 0xBB && jsonBytes[2] == 0xBF)
+            {
+                jsonBytes = jsonBytes[3..];
+            }
+
+            if (jsonBytes.IsEmpty)
+            {
+                return false;
+            }
+
+            using var document = JsonDocument.Parse(StrictUtf8.GetString(jsonBytes));
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "runAsAdministrator", StringComparison.Ordinal))
+                {
+                    return TryReadBoolean(property.Value, out var enabled) && enabled;
+                }
+            }
+
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
+                                       or System.Security.SecurityException or ArgumentException or JsonException
+                                       or DecoderFallbackException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 规范化并保存设置。成功返回 Succeeded=true 和真正写入的规范化设置。
     /// 任何校验、编码或文件系统失败都返回 Succeeded=false 和清晰的 Error，不伪装成功。
     /// </summary>
@@ -301,6 +352,7 @@ public sealed class SettingsStore
             var hotkey = HotkeyGesture.Default;
             var excluded = new ExcludedProgramSet();
             var runAtLogin = false;
+            var runAsAdministrator = false;
             var seenFields = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var property in root.EnumerateObject())
@@ -378,6 +430,15 @@ public sealed class SettingsStore
 
                         break;
 
+                    case "runAsAdministrator":
+                        if (!TryReadBoolean(property.Value, out runAsAdministrator))
+                        {
+                            error = "字段 runAsAdministrator 必须是布尔值。";
+                            return false;
+                        }
+
+                        break;
+
                     default:
                         // 未知字段向前兼容地忽略；不备份、不推断隐私数据。
                         break;
@@ -391,6 +452,7 @@ public sealed class SettingsStore
                 Hotkey = hotkey,
                 ExcludedPrograms = excluded.Items,
                 RunAtLogin = runAtLogin,
+                RunAsAdministrator = runAsAdministrator,
             };
             return true;
         }

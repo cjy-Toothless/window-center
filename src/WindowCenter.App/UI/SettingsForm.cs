@@ -18,15 +18,17 @@ public sealed class SettingsForm : Form
     private const float HorizontalMargin = 24f;
     private const float CardGap = 14f;
     private const float CardPadding = 20f;
-    private const string ExcludeHint = "输入程序名或完整路径，按 Enter 添加。";
+    private const string ExcludeHint = "输入程序名或完整路径，按 Enter 添加；也可点右上角“从屏幕选择”。";
 
     private enum ApplySource
     {
         AutoCenter,
         Hotkey,
         ExcludeAdd,
+        ExcludePick,
         ExcludeRemove,
         Startup,
+        AdminRights,
     }
 
     private readonly ISettingsHost _host;
@@ -40,6 +42,7 @@ public sealed class SettingsForm : Form
     private readonly GlyphView _behaviorGlyph = new() { Glyph = UiGlyph.Center };
     private readonly GlyphView _excludedGlyph = new() { Glyph = UiGlyph.Exclude };
     private readonly GlyphView _startupGlyph = new() { Glyph = UiGlyph.Startup };
+    private readonly GlyphView _adminGlyph = new() { Glyph = UiGlyph.Admin };
     private readonly Label _behaviorTitle = new();
     private readonly Label _autoTitle = new();
     private readonly Label _autoCaption = new();
@@ -49,11 +52,15 @@ public sealed class SettingsForm : Form
     private readonly Label _excludedCountLabel = new();
     private readonly Label _excludeFeedbackLabel = new();
     private readonly Label _startupLabel = new();
+    private readonly Label _adminTitle = new();
+    private readonly Label _adminCaption = new();
     private readonly Panel _behaviorDivider = new();
     private readonly FluentSwitch _autoSwitch = new() { Name = "autoCenterSwitch" };
     private readonly FluentSwitch _startupSwitch = new() { Name = "runAtLoginSwitch" };
+    private readonly FluentSwitch _adminSwitch = new() { Name = "runAsAdministratorSwitch" };
     private readonly FluentButton _resetHotkeyButton = new() { Name = "resetHotkeyButton" };
     private readonly FluentButton _addExcludeButton = new() { Name = "addExcludeButton" };
+    private readonly FluentButton _pickWindowButton = new() { Name = "pickWindowButton" };
     private readonly FluentButton _doneButton = new() { Name = "doneButton" };
     private readonly HotkeyRecorder _hotkeyRecorder = new() { Name = "hotkeyRecorder" };
     private readonly ExcludedProgramList _excludedList = new() { Name = "excludedProgramsList" };
@@ -77,6 +84,7 @@ public sealed class SettingsForm : Form
     private FeedbackTone _excludeFeedbackTone = FeedbackTone.Neutral;
     private bool _bannerVisible;
     private bool _bannerIsHostMessage;
+    private WindowPicker? _picker;
 
     /// <summary>
     /// 创建设置窗体。themeManager 为空时窗体自建一个 ThemeManager 并在关闭时释放它；传入宿主共享实例时不会释放它。
@@ -142,6 +150,11 @@ public sealed class SettingsForm : Form
     public void ShowSettings(IWin32Window? owner = null)
     {
         ObjectDisposedException.ThrowIf(IsDisposed, this);
+        if (_picker is not null)
+        {
+            // 点选进行中由拾取器持有屏幕；此时不重新显示设置窗口。
+            return;
+        }
 
         var wasVisible = Visible;
         RefreshFromHost();
@@ -386,6 +399,14 @@ public sealed class SettingsForm : Form
         if (disposing)
         {
             _disposed = true;
+            var picker = _picker;
+            _picker = null;
+            if (picker is not null)
+            {
+                picker.Completed -= OnPickerCompleted;
+                picker.Dispose();
+            }
+
             CleanupTheme();
             DisposeHeaderLogo();
         }
@@ -423,10 +444,13 @@ public sealed class SettingsForm : Form
         InitializeLabel(_excludedCountLabel, "excludedCount", "暂无排除项", UiFonts.Caption, ContentAlignment.MiddleRight);
         InitializeLabel(_excludeFeedbackLabel, "excludeFeedback", ExcludeHint, UiFonts.Caption);
         InitializeLabel(_startupLabel, "startupLabel", "登录 Windows 时启动", UiFonts.RowTitle);
+        InitializeLabel(_adminTitle, "adminTitle", "以管理员身份运行", UiFonts.RowTitle);
+        InitializeLabel(_adminCaption, "adminCaption", "以普通权限运行。", UiFonts.Caption);
 
         _autoCaption.ForeColor = _palette.TextSecondary;
         _excludedCountLabel.ForeColor = _palette.TextSecondary;
         _excludeFeedbackLabel.ForeColor = _palette.TextTertiary;
+        _adminCaption.ForeColor = _palette.TextSecondary;
         _autoFeedbackLabel.Visible = false;
 
         _behaviorDivider.Name = "behaviorDivider";
@@ -440,8 +464,13 @@ public sealed class SettingsForm : Form
 
         _startupSwitch.AccessibleName = "登录 Windows 时启动";
         _startupSwitch.AccessibleDescription = "登录 Windows 后自动运行窗口居中";
-        _startupSwitch.TabIndex = 0;
+        _startupSwitch.TabIndex = 1;
         _startupSwitch.Size = new Size(56, 34);
+
+        _adminSwitch.AccessibleName = "以管理员身份运行";
+        _adminSwitch.AccessibleDescription = "启动时请求管理员权限；Windows 可能显示 UAC 提示";
+        _adminSwitch.TabIndex = 0;
+        _adminSwitch.Size = new Size(56, 34);
 
         _resetHotkeyButton.Text = "恢复默认";
         _resetHotkeyButton.Kind = FluentButtonKind.Ghost;
@@ -457,22 +486,31 @@ public sealed class SettingsForm : Form
         _addExcludeButton.AccessibleDescription = "把输入框中的程序加入排除列表";
         _addExcludeButton.TabIndex = 2;
 
+        _pickWindowButton.Text = "从屏幕选择";
+        _pickWindowButton.Kind = FluentButtonKind.Ghost;
+        _pickWindowButton.Font = UiFonts.Button;
+        _pickWindowButton.AccessibleName = "从屏幕选择要排除的窗口";
+        _pickWindowButton.AccessibleDescription = "隐藏设置窗口，然后点击屏幕上的窗口把它的程序加入排除名单；右键或 Esc 取消";
+        _pickWindowButton.TabIndex = 0;
+
+        _excludedList.TabIndex = 1;
+        _excludeInput.TabIndex = 2;
+        _addExcludeButton.TabIndex = 3;
+
         _doneButton.Text = "完成";
         _doneButton.Kind = FluentButtonKind.Primary;
         _doneButton.Font = UiFonts.ButtonStrong;
         _doneButton.AccessibleName = "完成并关闭设置窗口";
-        _doneButton.TabIndex = 1;
+        _doneButton.TabIndex = 2;
 
         _hotkeyRecorder.TabIndex = 1;
         _hotkeyRecorder.AccessibleName = "快捷键";
         _hotkeyRecorder.AccessibleDescription = "按下可录入新的全局快捷键；Esc 取消";
         _hotkeyRecorder.Gesture = HotkeyGesture.Default;
 
-        _excludedList.TabIndex = 0;
         _excludedList.AccessibleName = "排除的应用";
         _excludedList.AccessibleDescription = "这些程序的窗口不会自动居中；每行右侧有删除按钮";
 
-        _excludeInput.TabIndex = 1;
         _excludeInput.PlaceholderText = "程序名或完整路径，例如 notepad.exe";
         _excludeInput.SetInputAccessibility("要排除的程序", "输入程序名或完整路径后按 Enter 或添加按钮");
 
@@ -491,21 +529,23 @@ public sealed class SettingsForm : Form
         });
         _excludedCard.Controls.AddRange(new Control[]
         {
-            _excludedGlyph, _excludedTitle, _excludedCountLabel, _excludedList, _excludeInput, _addExcludeButton, _excludeFeedbackLabel,
+            _excludedGlyph, _excludedTitle, _excludedCountLabel, _pickWindowButton, _excludedList, _excludeInput, _addExcludeButton, _excludeFeedbackLabel,
         });
         _footerCard.Controls.AddRange(new Control[]
         {
-            _noticeBanner, _startupGlyph, _startupLabel, _startupSwitch, _doneButton,
+            _noticeBanner, _adminGlyph, _adminTitle, _adminCaption, _adminSwitch, _startupGlyph, _startupLabel, _startupSwitch, _doneButton,
         });
         Controls.AddRange(new Control[] { _behaviorCard, _excludedCard, _footerCard });
 
         _autoSwitch.CheckedChanged += OnAutoSwitchCheckedChanged;
         _startupSwitch.CheckedChanged += OnStartupSwitchCheckedChanged;
+        _adminSwitch.CheckedChanged += OnAdminSwitchCheckedChanged;
         _hotkeyRecorder.GestureSubmitted += OnHotkeyGestureSubmitted;
         _resetHotkeyButton.Click += OnResetHotkeyClick;
         _excludeInput.SubmitRequested += OnExcludeInputSubmitRequested;
         _excludeInput.TextChanged += OnExcludeInputTextChanged;
         _addExcludeButton.Click += OnAddExcludeClick;
+        _pickWindowButton.Click += OnPickWindowClick;
         _excludedList.RemoveRequested += OnExcludeRemoveRequested;
         _doneButton.Click += OnDoneClick;
 
@@ -552,13 +592,13 @@ public sealed class SettingsForm : Form
         _animations = animationsEnabled;
         BackColor = palette.WindowBackdrop;
 
-        foreach (var label in new[] { _behaviorTitle, _autoTitle, _hotkeyTitle, _excludedTitle, _startupLabel })
+        foreach (var label in new[] { _behaviorTitle, _autoTitle, _hotkeyTitle, _excludedTitle, _startupLabel, _adminTitle })
         {
             label.BackColor = palette.Surface;
             label.ForeColor = palette.TextPrimary;
         }
 
-        foreach (var label in new[] { _autoCaption, _excludedCountLabel })
+        foreach (var label in new[] { _autoCaption, _excludedCountLabel, _adminCaption })
         {
             label.BackColor = palette.Surface;
             label.ForeColor = palette.TextSecondary;
@@ -595,6 +635,16 @@ public sealed class SettingsForm : Form
         }
 
         TryApply(_settings with { RunAtLogin = _startupSwitch.Checked }, ApplySource.Startup);
+    }
+
+    private void OnAdminSwitchCheckedChanged(object? sender, EventArgs e)
+    {
+        if (_syncing || _applying)
+        {
+            return;
+        }
+
+        TryApply(_settings with { RunAsAdministrator = _adminSwitch.Checked }, ApplySource.AdminRights);
     }
 
     private void OnHotkeyGestureSubmitted(object? sender, HotkeyGestureEventArgs e)
@@ -639,6 +689,157 @@ public sealed class SettingsForm : Form
     private void OnExcludeRemoveRequested(object? sender, ExcludeRemoveEventArgs e) => RemoveExcludedProgram(e.ProgramName);
 
     private void OnDoneClick(object? sender, EventArgs e) => HideSettings();
+
+    private void OnPickWindowClick(object? sender, EventArgs e)
+    {
+        if (_applying || _disposed || _picker is not null)
+        {
+            return;
+        }
+
+        WindowPicker picker;
+        try
+        {
+            picker = new WindowPicker(_palette, _settings.ExcludedPrograms);
+        }
+        catch (Exception ex) when (IsRecoverable(ex))
+        {
+            SetExcludeFeedback("无法开始屏幕选择：" + ex.Message, FeedbackTone.Error);
+            return;
+        }
+
+        _picker = picker;
+        picker.Completed += OnPickerCompleted;
+        try
+        {
+            picker.ShowPicker(this);
+        }
+        catch (Exception ex) when (IsRecoverable(ex))
+        {
+            _picker = null;
+            picker.Completed -= OnPickerCompleted;
+            picker.Dispose();
+            if (!Visible && !IsDisposed)
+            {
+                ShowSettings();
+            }
+
+            SetExcludeFeedback("无法开始屏幕选择：" + ex.Message, FeedbackTone.Error);
+        }
+    }
+
+    private void OnPickerCompleted(object? sender, WindowPickCompletedEventArgs e)
+    {
+        var picker = _picker;
+        _picker = null;
+        if (picker is not null)
+        {
+            picker.Completed -= OnPickerCompleted;
+            picker.Dispose();
+        }
+
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            ShowSettings();
+        }
+        catch (Exception ex) when (IsRecoverable(ex))
+        {
+            try
+            {
+                Show();
+                Activate();
+            }
+            catch
+            {
+            }
+
+            MessageBox.Show(
+                "无法恢复设置窗口，请从托盘重新打开设置。\n\n" + ex.Message,
+                "窗口居中",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
+        switch (e.Status)
+        {
+            case WindowPickStatus.Picked:
+                AddPickedProgram(e.ProgramName);
+                break;
+
+            case WindowPickStatus.AlreadyExcluded:
+                SetExcludeFeedback($"“{e.ProgramName}”已在排除列表中，无需重复添加。", FeedbackTone.Warning);
+                FocusExcludedList();
+                break;
+
+            case WindowPickStatus.Failed:
+                SetExcludeFeedback(
+                    string.IsNullOrWhiteSpace(e.Message) ? "屏幕选择未能完成，请重试。" : e.Message!,
+                    FeedbackTone.Error);
+                _pickWindowButton.Focus();
+                break;
+
+            default:
+                _pickWindowButton.Focus();
+                break;
+        }
+    }
+
+    private void AddPickedProgram(string? programName)
+    {
+        if (_applying || IsDisposed)
+        {
+            return;
+        }
+
+        if (!ExcludedProgramSet.TryNormalize(programName, out var normalized, out var error))
+        {
+            SetExcludeFeedback(error ?? "程序名无效，无法加入排除列表。", FeedbackTone.Error);
+            return;
+        }
+
+        var set = BuildExcludedSet();
+        if (set.Contains(normalized))
+        {
+            SetExcludeFeedback($"“{normalized}”已在排除列表中，无需重复添加。", FeedbackTone.Warning);
+            FocusExcludedList();
+            return;
+        }
+
+        set.TryAdd(normalized, out _, out _);
+        var updated = _settings with { ExcludedPrograms = set.Items };
+        if (TryApply(updated, ApplySource.ExcludePick, normalized))
+        {
+            FocusExcludedList();
+        }
+    }
+
+    private ExcludedProgramSet BuildExcludedSet()
+    {
+        var set = new ExcludedProgramSet();
+        foreach (var item in _settings.ExcludedPrograms ?? Array.Empty<string>())
+        {
+            set.TryAdd(item, out _, out _);
+        }
+
+        return set;
+    }
+
+    private void FocusExcludedList()
+    {
+        if (!IsDisposed && _excludedList.CanFocus)
+        {
+            _excludedList.Focus();
+        }
+    }
+
+    private static bool IsRecoverable(Exception ex) =>
+        ex is not OutOfMemoryException and not StackOverflowException and not AccessViolationException;
 
     private void AddExcludedProgram()
     {
@@ -773,11 +974,16 @@ public sealed class SettingsForm : Form
                 SetExcludeFeedback(string.IsNullOrWhiteSpace(message) ? $"已添加 {itemName}。" : message, FeedbackTone.Success);
                 break;
 
+            case ApplySource.ExcludePick:
+                SetExcludeFeedback(string.IsNullOrWhiteSpace(message) ? $"已添加 {itemName}。" : message, FeedbackTone.Success);
+                break;
+
             case ApplySource.ExcludeRemove:
                 SetExcludeFeedback(string.IsNullOrWhiteSpace(message) ? $"已移除 {itemName}。" : message, FeedbackTone.Success);
                 break;
 
             case ApplySource.Startup:
+            case ApplySource.AdminRights:
                 if (_bannerVisible && !_bannerIsHostMessage)
                 {
                     ShowBanner(null, FeedbackTone.Neutral, hostMessage: false);
@@ -805,11 +1011,16 @@ public sealed class SettingsForm : Form
                 SetExcludeFeedback(message, FeedbackTone.Error);
                 break;
 
+            case ApplySource.ExcludePick:
+                SetExcludeFeedback(message, FeedbackTone.Error);
+                break;
+
             case ApplySource.ExcludeRemove:
                 SetExcludeFeedback(message, FeedbackTone.Error);
                 break;
 
             case ApplySource.Startup:
+            case ApplySource.AdminRights:
                 ShowBanner(message, FeedbackTone.Error, hostMessage: false);
                 break;
 
@@ -825,6 +1036,9 @@ public sealed class SettingsForm : Form
         _settings = settings;
         var gesture = settings.Hotkey;
         var excluded = settings.ExcludedPrograms ?? Array.Empty<string>();
+        var isElevated = ReadHostFlag(static host => host.IsElevated);
+        var canElevate = ReadHostFlag(static host => host.CanElevate);
+        var elevationCaption = ElevationCaption(settings, isElevated, canElevate);
 
         _syncing = true;
         try
@@ -833,6 +1047,14 @@ public sealed class SettingsForm : Form
             _autoSwitch.AccessibleDescription = settings.AutoCenterEnabled ? "自动居中已开启" : "自动居中已关闭";
             _startupSwitch.Checked = settings.RunAtLogin;
             _startupSwitch.AccessibleDescription = settings.RunAtLogin ? "登录 Windows 时启动已开启" : "登录 Windows 时启动已关闭";
+
+            _adminSwitch.Checked = settings.RunAsAdministrator;
+            _adminSwitch.Enabled = canElevate || isElevated;
+            _adminSwitch.AccessibleDescription = (canElevate || isElevated)
+                ? (settings.RunAsAdministrator ? "以管理员身份运行已开启" : "以管理员身份运行已关闭")
+                : "当前账户不是管理员，无法以管理员身份运行";
+            _adminCaption.Text = elevationCaption;
+            _adminCaption.AccessibleName = elevationCaption;
 
             _hotkeyRecorder.Gesture = gesture;
             _hotkeyRecorder.AccessibleName = gesture.IsValid ? $"快捷键：{gesture}" : "快捷键（未设置）";
@@ -862,6 +1084,42 @@ public sealed class SettingsForm : Form
 
         Invalidate();
         Relayout();
+    }
+
+    private bool ReadHostFlag(Func<ISettingsHost, bool> read)
+    {
+        try
+        {
+            return read(_host);
+        }
+        catch (Exception ex) when (IsRecoverable(ex))
+        {
+            return false;
+        }
+    }
+
+    private static string ElevationCaption(WindowCenterSettings settings, bool isElevated, bool canElevate)
+    {
+        if (isElevated)
+        {
+            return settings.RunAsAdministrator
+                ? "当前已以管理员身份运行。"
+                : "当前仍以管理员身份运行；重启后以普通权限启动。";
+        }
+
+        if (!canElevate)
+        {
+            return "当前账户不是管理员，无法以管理员身份启动。";
+        }
+
+        if (!settings.RunAsAdministrator)
+        {
+            return "以普通权限运行。";
+        }
+
+        return settings.RunAtLogin
+            ? "启动时会请求管理员权限；UAC 提示也可能出现在登录时。"
+            : "启动时会请求管理员权限；Windows 可能显示 UAC 提示。";
     }
 
     private void SetAutoFeedback(string? message, FeedbackTone tone)
@@ -1106,8 +1364,15 @@ public sealed class SettingsForm : Form
         var headerTop = Px(16f);
 
         _excludedGlyph.SetBounds(innerX, headerTop + Px(2f), Px(18f), Px(18f));
-        _excludedTitle.SetBounds(innerX + Px(26f), headerTop - Px(1f), innerWidth - Px(26f) - Px(110f), Px(26f));
+        var pickWidth = Px(96f);
+        _pickWindowButton.Size = new Size(pickWidth, Px(26f));
+        _pickWindowButton.Location = new Point(width - Px(CardPadding) - Px(112f) - Px(6f) - pickWidth, headerTop - Px(1f));
         _excludedCountLabel.SetBounds(width - Px(CardPadding) - Px(112f), headerTop, Px(112f), Px(26f));
+        _excludedTitle.SetBounds(
+            innerX + Px(26f),
+            headerTop - Px(1f),
+            Math.Max(Px(60f), innerWidth - Px(26f) - Px(112f) - pickWidth - Px(10f)),
+            Px(26f));
 
         var offset = Px(16f + 24f + 10f);
         var listHeight = (int)Math.Round(_excludedList.PreferredLogicalHeight * scale);
@@ -1151,40 +1416,63 @@ public sealed class SettingsForm : Form
         }
 
         var rowHeight = Px(40f);
-        var rowTop = offset;
+        var glyphSize = Px(18f);
+        var labelX = innerX + glyphSize + Px(10f);
 
         // 量宽取三者最大值：当前 DPI 的 Graphics 测量、Label.PreferredWidth（含其内部内边距）与静态测量；
-        // 再加水平余量，避免微软雅黑 UI 在 ClearType 下把最后一个汉字挤到第二行。
+        // 再加水平余量，避免微软雅黑 UI 在 ClearType 下把最后一个汉字挤到第二行。两行标签共用列宽，开关左对齐。
+        int adminTextWidth;
         int startupTextWidth;
         using (var measureGraphics = CreateGraphics())
         {
-            var measured = TextRenderer.MeasureText(
-                measureGraphics,
-                _startupLabel.Text,
-                UiFonts.RowTitle,
-                new Size(int.MaxValue, int.MaxValue),
-                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
-            var staticMeasured = TextRenderer.MeasureText(
-                _startupLabel.Text,
-                UiFonts.RowTitle,
-                new Size(int.MaxValue, int.MaxValue),
-                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
-            startupTextWidth = Math.Max(Math.Max(measured, staticMeasured), _startupLabel.PreferredWidth) + Px(12f);
+            adminTextWidth = MeasureLabelWidth(measureGraphics, _adminTitle, Px);
+            startupTextWidth = MeasureLabelWidth(measureGraphics, _startupLabel, Px);
         }
 
-        _startupGlyph.SetBounds(innerX, rowTop + ((rowHeight - Px(18f)) / 2), Px(18f), Px(18f));
-        _startupLabel.SetBounds(innerX + Px(18f) + Px(10f), rowTop, startupTextWidth, rowHeight);
+        var labelWidth = Math.Max(Px(90f), Math.Max(adminTextWidth, startupTextWidth));
+        var switchX = labelX + labelWidth + Px(6f);
+        var switchWidth = Px(56f);
+        var switchHeight = Px(34f);
 
-        _startupSwitch.Size = new Size(Px(56f), Px(34f));
-        _startupSwitch.Location = new Point(_startupLabel.Right + Px(4f), rowTop + ((rowHeight - _startupSwitch.Height) / 2));
+        var adminTop = offset;
+        _adminGlyph.SetBounds(innerX, adminTop + ((rowHeight - glyphSize) / 2), glyphSize, glyphSize);
+        _adminTitle.SetBounds(labelX, adminTop, labelWidth, rowHeight);
+        _adminSwitch.Size = new Size(switchWidth, switchHeight);
+        _adminSwitch.Location = new Point(switchX, adminTop + ((rowHeight - switchHeight) / 2));
+
+        var captionTop = adminTop + Px(38f);
+        var captionHeight = Px(18f);
+        _adminCaption.SetBounds(labelX, captionTop, Math.Max(Px(120f), innerWidth - (labelX - innerX) - Px(8f)), captionHeight);
+
+        var startupTop = captionTop + captionHeight + Px(10f);
+        _startupGlyph.SetBounds(innerX, startupTop + ((rowHeight - glyphSize) / 2), glyphSize, glyphSize);
+        _startupLabel.SetBounds(labelX, startupTop, labelWidth, rowHeight);
+        _startupSwitch.Size = new Size(switchWidth, switchHeight);
+        _startupSwitch.Location = new Point(switchX, startupTop + ((rowHeight - switchHeight) / 2));
 
         _doneButton.Size = new Size(Px(92f), Px(36f));
-        _doneButton.Location = new Point(width - Px(CardPadding) - _doneButton.Width, rowTop + ((rowHeight - _doneButton.Height) / 2));
+        _doneButton.Location = new Point(width - Px(CardPadding) - _doneButton.Width, startupTop + ((rowHeight - _doneButton.Height) / 2));
 
-        offset += rowHeight;
+        offset = startupTop + rowHeight;
         var height = offset + Px(14f);
         _footerCard.SetBounds(x, cardTop, width, height);
         return height;
+    }
+
+    private static int MeasureLabelWidth(Graphics measureGraphics, Label label, Func<float, int> px)
+    {
+        var measured = TextRenderer.MeasureText(
+            measureGraphics,
+            label.Text,
+            UiFonts.RowTitle,
+            new Size(int.MaxValue, int.MaxValue),
+            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+        var staticMeasured = TextRenderer.MeasureText(
+            label.Text,
+            UiFonts.RowTitle,
+            new Size(int.MaxValue, int.MaxValue),
+            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+        return Math.Max(Math.Max(measured, staticMeasured), label.PreferredWidth) + px(12f);
     }
 
     // ————————————————————————— 头部绘制 —————————————————————————

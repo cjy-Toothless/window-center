@@ -212,6 +212,170 @@ public static class WindowNative
         return TryDescribe(GetForegroundWindowHandle(), out descriptor);
     }
 
+    /// <summary>读取屏幕物理像素点下、不属于本进程的最上层可见窗口（不处理拾取器遮罩）。</summary>
+    public static bool TryGetWindowUnderPoint(PointInt point, out WindowDescriptor descriptor)
+        => TryGetWindowUnderPoint(point, IntPtr.Zero, out descriptor);
+
+    /// <summary>
+    /// 读取屏幕物理像素点下、不属于本进程的最上层可见窗口，供“点选窗口加入排除”使用。
+    /// 可选的 maskWindow（点选拾取器的全屏遮罩）在查询瞬间会临时挖去包含该点的 1×1 像素区域，
+    /// 让 WindowFromPoint 返回真实会被点击的窗口：分层窗口的逐像素透明、窗口 Region、禁用状态都由系统判定。
+    /// 查询结束立即 SetWindowRgn(NULL) 恢复原窗形，不改变激活或 Z 序。
+    /// 随后从 WindowFromPoint 命中窗口开始沿 Z 序 (GetWindow GW_HWNDNEXT) 向下查找，跳过本进程窗口
+    /// （描边、提示面板等）、不可见、cloaked、点击穿透、禁用以及矩形不包含该点的窗口；
+    /// 首个命中者交给 TryDescribe。不向目标窗口发送消息，不安装任何全局输入钩子。
+    /// </summary>
+    public static bool TryGetWindowUnderPoint(PointInt point, IntPtr maskWindow, out WindowDescriptor descriptor)
+    {
+        descriptor = new WindowDescriptor();
+        var holeApplied = false;
+        try
+        {
+            if (maskWindow != IntPtr.Zero && IsWindow(maskWindow) && GetWindowRect(maskWindow, out var maskRect))
+            {
+                holeApplied = TryCutOnePixelHole(maskWindow, maskRect, point);
+            }
+
+            var handle = WindowFromPoint(new POINT { X = point.X, Y = point.Y });
+            if (handle == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            handle = GetAncestor(handle, GA_ROOT);
+            var ownProcessId = GetCurrentProcessId();
+            for (var step = 0; step < 512 && handle != IntPtr.Zero; step++)
+            {
+                if (IsPickableWindow(handle, point, ownProcessId) && TryDescribe(handle, out var candidate))
+                {
+                    descriptor = candidate;
+                    return true;
+                }
+
+                handle = GetWindow(handle, GW_HWNDNEXT);
+                if (handle != IntPtr.Zero)
+                {
+                    handle = GetAncestor(handle, GA_ROOT);
+                }
+            }
+        }
+        catch
+        {
+            // 查询失败或窗口在枚举中销毁：按没有可选中窗口处理。
+        }
+        finally
+        {
+            if (holeApplied)
+            {
+                // hRgn 为 NULL：恢复窗口的默认（整个窗口）区域。
+                _ = SetWindowRgn(maskWindow, IntPtr.Zero, false);
+            }
+        }
+
+        descriptor = new WindowDescriptor();
+        return false;
+    }
+
+    private static bool TryCutOnePixelHole(IntPtr window, RECT maskRect, PointInt point)
+    {
+        var full = CreateRectRgn(0, 0, maskRect.Right - maskRect.Left, maskRect.Bottom - maskRect.Top);
+        if (full == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var hole = IntPtr.Zero;
+        var transferred = false;
+        try
+        {
+            var x = point.X - maskRect.Left;
+            var y = point.Y - maskRect.Top;
+            hole = CreateRectRgn(x, y, x + 1, y + 1);
+            if (hole == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            if (CombineRgn(full, full, hole, RGN_DIFF) == 0)
+            {
+                return false;
+            }
+
+            if (SetWindowRgn(window, full, false) == 0)
+            {
+                return false;
+            }
+
+            // SetWindowRgn 成功后系统拥有 full，不能再 DeleteObject。
+            transferred = true;
+            return true;
+        }
+        finally
+        {
+            if (hole != IntPtr.Zero)
+            {
+                _ = DeleteObject(hole);
+            }
+
+            if (!transferred)
+            {
+                _ = DeleteObject(full);
+            }
+        }
+    }
+
+    private static bool IsPickableWindow(IntPtr hwnd, PointInt point, uint ownProcessId)
+    {
+        try
+        {
+            if (!IsWindowVisible(hwnd))
+            {
+                return false;
+            }
+
+            if (!IsWindowEnabled(hwnd))
+            {
+                return false;
+            }
+
+            _ = GetWindowThreadProcessId(hwnd, out var processId);
+            if (processId == 0 || processId == ownProcessId)
+            {
+                return false;
+            }
+
+            var style = GetWindowLongPtrW(hwnd, GWL_STYLE).ToInt64();
+            if ((style & WS_CHILD) != 0)
+            {
+                return false;
+            }
+
+            var exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE).ToInt64();
+            if ((exStyle & WS_EX_TRANSPARENT) != 0)
+            {
+                // 点击穿透窗口不会收到这次点击，用户点到的是它下面的窗口。
+                return false;
+            }
+
+            if (!GetWindowRect(hwnd, out var rect))
+            {
+                return false;
+            }
+
+            if (point.X < rect.Left || point.X >= rect.Right || point.Y < rect.Top || point.Y >= rect.Bottom)
+            {
+                return false;
+            }
+
+            var hr = DwmGetWindowAttributeInt(hwnd, DWMWA_CLOAKED, out var cloaked, sizeof(int));
+            return hr != 0 || cloaked == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>窗口是否为有效顶层窗口（WS_CHILD 未设置）。</summary>
     public static bool IsTopLevelWindow(IntPtr hwnd)
     {

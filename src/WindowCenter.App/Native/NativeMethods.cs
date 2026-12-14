@@ -20,6 +20,8 @@ public static class NativeMethods
 
     public const long WS_EX_TOOLWINDOW = 0x00000080L;
     public const long WS_EX_NOACTIVATE = 0x08000000L;
+    public const long WS_EX_TRANSPARENT = 0x00000020L;
+    public const uint GW_HWNDNEXT = 2;
 
     // ---- DWM ----
     public const uint DWMWA_EXTENDED_FRAME_BOUNDS = 9;
@@ -29,6 +31,22 @@ public static class NativeMethods
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     public const int ERROR_ACCESS_DENIED = 5;
     public const int ERROR_INSUFFICIENT_BUFFER = 122;
+    public const int ERROR_CANCELLED = 1223;
+
+    // ---- 进程令牌 / 提升 ----
+    public const uint TOKEN_QUERY = 0x0008;
+    public const int TOKEN_ELEVATION_TYPE_CLASS = 18;
+    public const int TOKEN_ELEVATION_CLASS = 20;
+    public const int TOKEN_ELEVATION_TYPE_DEFAULT = 1;
+    public const int TOKEN_ELEVATION_TYPE_FULL = 2;
+    public const int TOKEN_ELEVATION_TYPE_LIMITED = 3;
+    public const uint SYNCHRONIZE = 0x00100000;
+    public const uint SEE_MASK_NOCLOSEPROCESS = 0x00000040;
+    public const uint SEE_MASK_NOASYNC = 0x00000100;
+    public const uint SEE_MASK_FLAG_NO_UI = 0x00000400;
+    public const int SW_SHOWNORMAL = 1;
+    public const int SW_SHOWNOACTIVATE = 4;
+    public const int SW_HIDE = 0;
 
     // ---- 显示器 / 工作区 ----
     public const uint MONITOR_DEFAULTTONEAREST = 2;
@@ -157,6 +175,27 @@ public static class NativeMethods
     public const uint GA_ROOT = 2;
     public const uint GA_ROOTOWNER = 3;
 
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    public static extern IntPtr WindowFromPoint(POINT point);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowEnabled(IntPtr hWnd);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
+
     // ---- user32：移动 ----
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -260,6 +299,63 @@ public static class NativeMethods
     [DllImport("kernel32.dll", ExactSpelling = true)]
     public static extern uint GetCurrentProcessId();
 
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    public static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    public static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+
+    // ---- advapi32 / shell32：令牌与提升 ----
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetTokenInformation(
+        IntPtr tokenHandle,
+        int tokenInformationClass,
+        out int tokenInformation,
+        int tokenInformationLength,
+        out int returnLength);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct SHELLEXECUTEINFO
+    {
+        public int cbSize;
+        public uint fMask;
+        public IntPtr hwnd;
+        public string? lpVerb;
+        public string? lpFile;
+        public string? lpParameters;
+        public string? lpDirectory;
+        public int nShow;
+        public IntPtr hInstApp;
+        public IntPtr lpIDList;
+        public string? lpClass;
+        public IntPtr hkeyClass;
+        public uint dwHotKey;
+        public IntPtr hIconOrMonitor;
+        public IntPtr hProcess;
+    }
+
+    [DllImport("shell32.dll", EntryPoint = "ShellExecuteExW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ShellExecuteExW(ref SHELLEXECUTEINFO executeInfo);
+
     [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     public static extern IntPtr GetModuleHandleW(string? lpModuleName);
+
+    // ---- gdi32：临时窗形区域（点选时让 WindowFromPoint 看到遮罩下的真实窗口） ----
+    public const int RGN_DIFF = 4;
+
+    [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
+    public static extern IntPtr CreateRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect);
+
+    [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
+    public static extern int CombineRgn(IntPtr hrgnDst, IntPtr hrgnSrc1, IntPtr hrgnSrc2, int iMode);
+
+    [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DeleteObject(IntPtr hObject);
 }

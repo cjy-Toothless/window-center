@@ -27,7 +27,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
     private ToolStripMenuItem _autoItem = null!;
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly string? _instanceWarning;
-    private readonly bool _openSettingsOnStart;
+    private readonly LaunchOptions _options;
+    private readonly string? _prelaunchNotice;
 
     private WindowCenterSettings _settings = WindowCenterSettings.Default;
     private SettingsForm? _settingsForm;
@@ -36,11 +37,14 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
     private bool _exiting;
     private bool _disposed;
     private bool _initialized;
+    private bool _isElevated;
+    private bool _canElevate;
 
-    public TrayApplicationContext(string? instanceWarning = null, bool openSettingsOnStart = false)
+    public TrayApplicationContext(string? instanceWarning, LaunchOptions options, string? prelaunchNotice = null)
     {
         _instanceWarning = instanceWarning;
-        _openSettingsOnStart = openSettingsOnStart;
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _prelaunchNotice = prelaunchNotice;
         // 托盘宿主没有主窗体。等服务在消息循环真正启动后再创建，
         // 让 WinForms 自己安装可靠的 UI 同步上下文，自动居中的 await 才能在 UI 线程恢复。
         Application.Idle += InitializeWhenIdle;
@@ -56,7 +60,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
 
         InitializeHost();
         _initialized = true;
-        if (_openSettingsOnStart)
+        if (_options.OpenSettings)
         {
             ShowSettings();
         }
@@ -64,11 +68,21 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
 
     private void InitializeHost()
     {
-        _store = new SettingsStore();
-        _log = new DiagnosticLog();
+        _store = _options.DataDirectory is null
+            ? new SettingsStore()
+            : new SettingsStore(Path.Combine(_options.DataDirectory, "settings.json"));
+        _log = _options.LogDirectory is null
+            ? new DiagnosticLog()
+            : new DiagnosticLog(_options.LogDirectory);
+        _isElevated = ProcessElevation.IsCurrentProcessElevated;
+        _canElevate = ProcessElevation.CanElevate;
         var load = _store.Load();
         _settings = load.Settings;
         var notices = new List<string>();
+        if (!string.IsNullOrWhiteSpace(_prelaunchNotice))
+        {
+            notices.Add(_prelaunchNotice);
+        }
         if (!string.IsNullOrWhiteSpace(_instanceWarning))
         {
             notices.Add(_instanceWarning);
@@ -86,6 +100,18 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
                 ? "设置文件异常，已恢复默认值。"
                 : $"设置文件异常，已恢复默认值；原文件已备份到：{load.BackupPath}");
             _log.Warn("设置文件无效，已备份并恢复默认值。");
+        }
+
+        if (_settings.RunAsAdministrator && !_canElevate)
+        {
+            _settings = _settings with { RunAsAdministrator = false };
+            var saveAdmin = _store.Save(_settings);
+            notices.Add("当前账户不是管理员，“以管理员身份运行”已关闭。");
+            _log.Warn("当前账户不是管理员，已关闭管理员启动偏好。");
+            if (!saveAdmin.Succeeded)
+            {
+                notices.Add("更新设置文件失败：" + saveAdmin.Error);
+            }
         }
 
         _theme = new ThemeManager();
@@ -181,10 +207,18 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
         _theme.ThemeChanged += OnThemeChanged;
 
         SyncTrayPresentation();
-        _log.Info("窗口居中已启动。");
+        _log.Info(_isElevated ? "窗口居中已启动（管理员权限）。" : "窗口居中已启动。");
+        if (!string.IsNullOrWhiteSpace(_prelaunchNotice))
+        {
+            Notify(_prelaunchNotice, ToolTipIcon.Warning);
+        }
     }
 
     public WindowCenterSettings CurrentSettings => _settings;
+
+    public bool IsElevated => _isElevated;
+
+    public bool CanElevate => _canElevate;
 
     /// <summary>
     /// 原子应用一组设置：先尝试注册新热键、写入开机启动和切换自动状态，再保存；
@@ -213,12 +247,67 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
         }
 
         var old = _settings;
+
+        // 非提升状态下启用管理员启动：保存偏好后请求提升重启；失败时把设置回滚为旧值并继续以普通权限运行。
+        if (requested.RunAsAdministrator && !old.RunAsAdministrator && !_isElevated)
+        {
+            if (!_canElevate)
+            {
+                return SettingsApplyResult.Failure(
+                    old,
+                    "当前账户不是管理员，无法启用“以管理员身份运行”。",
+                    nameof(WindowCenterSettings.RunAsAdministrator));
+            }
+
+            var saveForElevation = _store.Save(requested);
+            if (!saveForElevation.Succeeded)
+            {
+                return SettingsApplyResult.Failure(
+                    old,
+                    saveForElevation.Error ?? "保存设置失败。",
+                    nameof(WindowCenterSettings.RunAsAdministrator));
+            }
+
+            var executablePath = Environment.ProcessPath;
+            ElevationLaunchResult restart;
+            if (string.IsNullOrWhiteSpace(executablePath))
+            {
+                restart = new ElevationLaunchResult(false, 0, "无法确定当前程序路径。");
+            }
+            else
+            {
+                var includeSettings = _options.OpenSettings || _settingsForm is { Visible: true };
+                var restartArgs = ElevationLaunchArguments.BuildForRestart(_options.OriginalArgs, Environment.ProcessId, includeSettings);
+                var parameters = ElevationLaunchArguments.ToParameterString(restartArgs);
+                restart = ProcessElevation.TryStartElevated(executablePath, parameters, Path.GetDirectoryName(executablePath));
+            }
+
+            if (!restart.Succeeded)
+            {
+                var revert = _store.Save(old);
+                _log.Warn($"请求以管理员身份重新启动失败，Win32={restart.Win32ErrorCode}。");
+                var message = restart.Message + " 已保持普通权限运行。";
+                if (!revert.Succeeded)
+                {
+                    message += "（恢复原设置失败：" + revert.Error + "）";
+                }
+
+                return SettingsApplyResult.Failure(old, message, nameof(WindowCenterSettings.RunAsAdministrator));
+            }
+
+            _settings = saveForElevation.SavedSettings ?? requested;
+            _log.Info("正在以管理员身份重新启动。");
+            ScheduleExitForElevationRestart();
+            return SettingsApplyResult.Success(_settings, "正在以管理员身份重新启动…");
+        }
+
         var hotkeyChanged = !requested.Hotkey.Equals(old.Hotkey) || !_hotkeys.IsRegistered;
         var loginChanged = requested.RunAtLogin != old.RunAtLogin;
         var exclusionsChanged = !SequenceEqual(requested.ExcludedPrograms, old.ExcludedPrograms);
         var autoChanged = requested.AutoCenterEnabled != old.AutoCenterEnabled;
+        var elevationChanged = requested.RunAsAdministrator != old.RunAsAdministrator;
         var runtimeChanged = exclusionsChanged || autoChanged;
-        if (!hotkeyChanged && !loginChanged && !runtimeChanged)
+        if (!hotkeyChanged && !loginChanged && !runtimeChanged && !elevationChanged)
         {
             return SettingsApplyResult.Success(old);
         }
@@ -229,7 +318,9 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
                 ? nameof(WindowCenterSettings.RunAtLogin)
                 : autoChanged
                     ? nameof(WindowCenterSettings.AutoCenterEnabled)
-                    : nameof(WindowCenterSettings.ExcludedPrograms);
+                    : exclusionsChanged
+                        ? nameof(WindowCenterSettings.ExcludedPrograms)
+                        : nameof(WindowCenterSettings.RunAsAdministrator);
 
         var hotkeyApplied = false;
         var loginApplied = false;
@@ -354,6 +445,45 @@ internal sealed class TrayApplicationContext : ApplicationContext, ISettingsHost
         if (!result.Succeeded)
         {
             _log.Warn("恢复先前的全局快捷键失败。");
+        }
+    }
+
+    /// <summary>
+    /// 在本次设置调用返回、消息循环重新获得控制后才退出，让新的提升实例接管（子进程会等待本进程退出）。
+    /// </summary>
+    private void ScheduleExitForElevationRestart()
+    {
+        void Exit()
+        {
+            if (_exiting || _disposed)
+            {
+                return;
+            }
+
+            _exiting = true;
+            try
+            {
+                _lifetimeCts.Cancel();
+            }
+            catch
+            {
+            }
+
+            ExitThread();
+        }
+
+        var context = SynchronizationContext.Current;
+        if (context is not null)
+        {
+            context.Post(_ => Exit(), null);
+            return;
+        }
+
+        Application.Idle += ExitOnNextIdle;
+        void ExitOnNextIdle(object? sender, EventArgs e)
+        {
+            Application.Idle -= ExitOnNextIdle;
+            Exit();
         }
     }
 
