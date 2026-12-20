@@ -26,7 +26,7 @@
 | 版本 | 位置 | 体积 | 运行要求 |
 |---|---|---:|---|
 | 自包含版（主推荐） | [dist/win-x64/self-contained/WindowCenter.exe](dist/win-x64/self-contained/WindowCenter.exe) | 103.13 MiB | Windows x64，无需另装 .NET |
-| 精简依赖版 | [dist/win-x64/framework-dependent/WindowCenter.exe](dist/win-x64/framework-dependent/WindowCenter.exe) | 0.58 MiB | Windows x64，需要 .NET 10 Desktop Runtime（x64） |
+| 精简依赖版 | [dist/win-x64/framework-dependent/WindowCenter.exe](dist/win-x64/framework-dependent/WindowCenter.exe) | 0.59 MiB | Windows x64，需要 .NET 10 Desktop Runtime（x64） |
 
 ```powershell
 # 启动后常驻托盘
