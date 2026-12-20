@@ -37,6 +37,12 @@ public sealed record WindowDescriptor
     /// <summary>Shell 表面（桌面、任务栏、WorkerW 等）。</summary>
     public bool IsShellSurface { get; init; }
 
+    /// <summary>
+    /// 紧贴任务栏通知区域的瞬态菜单或浮层（系统及应用的托盘右键菜单、托盘浮层等）。
+    /// 由采集层按窗口样式、可见矩形和实时通知区域位置识别，默认不参与任何居中。
+    /// </summary>
+    public bool IsNotificationAreaPopup { get; init; }
+
     /// <summary>GetWindowRect 返回的真实外矩形（含不可见边框）。</summary>
     public RectInt OuterBounds { get; init; }
 
@@ -64,6 +70,7 @@ public enum WindowEligibilityReason
     Cloaked,
     OwnProcess,
     ShellSurface,
+    NotificationAreaPopup,
     InvalidBounds,
     ExcludedApplication,
     ToolWindow,
@@ -143,6 +150,13 @@ public sealed class WindowEligibilityEvaluator
         if (window.IsShellSurface)
         {
             return new WindowEligibility(WindowEligibilityReason.ShellSurface);
+        }
+
+        // 通知区域弹窗没有统一窗口类或进程：在自动策略中它们通常还带工具窗口/不可激活样式，
+        // 但手动策略会放行那些样式，因此必须在策略分支之前统一排除，避免把托盘右键菜单拉走。
+        if (window.IsNotificationAreaPopup)
+        {
+            return new WindowEligibility(WindowEligibilityReason.NotificationAreaPopup);
         }
 
         // 以下策略性排除是“硬性不合格”，优先于 cloaked / 无效面积这类可等待窗口成形的软状态。

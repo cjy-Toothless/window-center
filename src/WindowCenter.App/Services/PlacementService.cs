@@ -816,6 +816,7 @@ public sealed class PlacementService
             WindowEligibilityReason.Cloaked => "目标窗口处于隐藏或其他虚拟桌面（cloaked）状态。",
             WindowEligibilityReason.OwnProcess => "目标窗口属于本工具自身。",
             WindowEligibilityReason.ShellSurface => "目标是任务栏、桌面或系统提示等 Shell 表面。",
+            WindowEligibilityReason.NotificationAreaPopup => "目标是任务栏通知区域的弹出菜单或浮层，默认不参与居中。",
             WindowEligibilityReason.InvalidBounds => "目标窗口当前没有有效的可见边界。",
             WindowEligibilityReason.ExcludedApplication => "目标程序在排除列表中。",
             WindowEligibilityReason.ToolWindow => "目标工具窗口不参与自动居中。",

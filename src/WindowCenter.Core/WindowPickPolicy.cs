@@ -12,7 +12,7 @@ public enum WindowPickOutcome
     /// <summary>窗口属于本工具自身，不能排除自己。</summary>
     OwnProcess,
 
-    /// <summary>桌面、任务栏等系统 Shell 表面始终不被居中，不能作为排除项。</summary>
+    /// <summary>桌面、任务栏、通知区域弹窗等系统表面始终不被居中，不能作为排除项。</summary>
     ShellSurface,
 
     /// <summary>读不到进程映像名，通常表示目标以更高权限运行。</summary>
@@ -51,7 +51,7 @@ public static class WindowPickPolicy
             return new WindowPickEvaluation(WindowPickOutcome.OwnProcess, string.Empty);
         }
 
-        if (window.IsShellSurface)
+        if (window.IsShellSurface || window.IsNotificationAreaPopup)
         {
             return new WindowPickEvaluation(WindowPickOutcome.ShellSurface, string.Empty);
         }

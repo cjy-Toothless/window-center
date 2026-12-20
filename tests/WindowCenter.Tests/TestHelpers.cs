@@ -21,7 +21,8 @@ internal static class TestHelpers
         int processId = 100,
         string className = "TestWindow",
         RectInt? outer = null,
-        RectInt? visibleBounds = null)
+        RectInt? visibleBounds = null,
+        bool notificationPopup = false)
     {
         var outerRect = outer ?? new RectInt(100, 100, 400, 300);
         return new WindowDescriptor
@@ -39,6 +40,7 @@ internal static class TestHelpers
             IsNoActivate = noActivate,
             IsOwnProcess = own,
             IsShellSurface = shell,
+            IsNotificationAreaPopup = notificationPopup,
             OuterBounds = outerRect,
             VisibleBounds = visibleBounds ?? outerRect,
         };

@@ -39,6 +39,9 @@ public static class WindowNative
         "EdgeUiInputTopWndClass",
     };
 
+    private static readonly string[] TaskbarClassNames = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+    private const string NotificationAreaClassName = "TrayNotifyWnd";
+
     // 仅当进程是 Windows Shell 的界面宿主时才按类名过滤，避免误伤普通 UWP/WinUI 应用窗口。
     private static readonly HashSet<string> ShellHostProcessNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -68,13 +71,14 @@ public static class WindowNative
     public static IReadOnlyList<WindowDescriptor> EnumerateTopLevelWindows()
     {
         var windows = new List<WindowDescriptor>();
+        var notificationAreas = ReadNotificationAreaRegions();
         try
         {
             EnumWindowsProc callback = (hwnd, _) =>
             {
                 try
                 {
-                    if (TryDescribe(hwnd, out var descriptor) && descriptor.IsTopLevel)
+                    if (TryDescribeCore(hwnd, notificationAreas, out var descriptor) && descriptor.IsTopLevel)
                     {
                         windows.Add(descriptor);
                     }
@@ -104,6 +108,12 @@ public static class WindowNative
     /// 不使用窗口标题，不访问剪贴板；进程映像名只保留文件名部分。
     /// </summary>
     public static bool TryDescribe(IntPtr hwnd, out WindowDescriptor descriptor)
+        => TryDescribeCore(hwnd, ReadNotificationAreaRegions(), out descriptor);
+
+    private static bool TryDescribeCore(
+        IntPtr hwnd,
+        IReadOnlyList<NotificationAreaRegion> notificationAreas,
+        out WindowDescriptor descriptor)
     {
         descriptor = new WindowDescriptor();
         if (hwnd == IntPtr.Zero)
@@ -166,7 +176,9 @@ public static class WindowNative
                 // 无法读取时按未 cloaked 处理。
             }
 
-            descriptor = new WindowDescriptor
+            var isToolWindow = (exStyle & WS_EX_TOOLWINDOW) != 0;
+            var isNoActivate = (exStyle & WS_EX_NOACTIVATE) != 0;
+            var described = new WindowDescriptor
             {
                 Handle = hwnd,
                 ProcessId = unchecked((int)processId),
@@ -177,13 +189,20 @@ public static class WindowNative
                 IsMinimized = IsIconic(hwnd),
                 IsMaximized = IsZoomed(hwnd),
                 IsCloaked = isCloaked,
-                IsToolWindow = (exStyle & WS_EX_TOOLWINDOW) != 0,
-                IsNoActivate = (exStyle & WS_EX_NOACTIVATE) != 0,
+                IsToolWindow = isToolWindow,
+                IsNoActivate = isNoActivate,
                 IsOwnProcess = processId == GetCurrentProcessId(),
                 IsShellSurface = IsShellSurface(className, processName),
                 OuterBounds = outerBounds,
                 VisibleBounds = visibleBounds,
             };
+            if (notificationAreas.Count > 0 &&
+                NotificationAreaPopupDetector.MatchesAny(described, notificationAreas))
+            {
+                described = described with { IsNotificationAreaPopup = true };
+            }
+
+            descriptor = described;
             return true;
         }
         catch
@@ -452,6 +471,106 @@ public static class WindowNative
         return ShellHostWindowClasses.Contains(className) &&
                !string.IsNullOrEmpty(processName) &&
                ShellHostProcessNames.Contains(processName);
+    }
+
+    /// <summary>
+    /// 读取当前所有任务栏通知区域的物理像素矩形。应用以 PerMonitorV2 运行，GetWindowRect
+    /// 与 DWM 可见边界同为物理像素；某个任务栏查询失败只跳过该项，不影响其余区域。
+    /// </summary>
+    private static IReadOnlyList<NotificationAreaRegion> ReadNotificationAreaRegions()
+    {
+        var regions = new List<NotificationAreaRegion>();
+        try
+        {
+            foreach (var taskbarClass in TaskbarClassNames)
+            {
+                var taskbar = IntPtr.Zero;
+                for (var index = 0; index < 32; index++)
+                {
+                    taskbar = FindWindowExW(IntPtr.Zero, taskbar, taskbarClass, null);
+                    if (taskbar == IntPtr.Zero)
+                    {
+                        break;
+                    }
+
+                    var notificationArea = FindNotificationAreaWindow(taskbar);
+                    if (notificationArea == IntPtr.Zero ||
+                        !GetWindowRect(notificationArea, out var rect))
+                    {
+                        continue;
+                    }
+
+                    var bounds = rect.ToRectInt();
+                    if (!bounds.HasArea)
+                    {
+                        continue;
+                    }
+
+                    var dpi = 96;
+                    try
+                    {
+                        var actual = GetDpiForWindow(notificationArea);
+                        if (actual > 0 && actual <= int.MaxValue)
+                        {
+                            dpi = (int)actual;
+                        }
+                    }
+                    catch
+                    {
+                        // 读取 DPI 失败时按 96 计算容差。
+                    }
+
+                    regions.Add(new NotificationAreaRegion(bounds, dpi));
+                }
+            }
+        }
+        catch
+        {
+            // 任务栏重启或接口失败时按没有可识别通知区域处理，不影响普通窗口采集。
+        }
+
+        return regions.Count == 0 ? Array.Empty<NotificationAreaRegion>() : regions;
+    }
+
+    /// <summary>
+    /// 查找指定任务栏的通知区域子窗口。常规任务栏直接包含 TrayNotifyWnd；
+    /// 次级任务栏的层级可能多包一层，因此直接查找失败时再枚举后代。
+    /// </summary>
+    private static IntPtr FindNotificationAreaWindow(IntPtr taskbar)
+    {
+        var direct = FindWindowExW(taskbar, IntPtr.Zero, NotificationAreaClassName, null);
+        if (direct != IntPtr.Zero)
+        {
+            return direct;
+        }
+
+        var found = IntPtr.Zero;
+        try
+        {
+            EnumWindowsProc callback = (child, _) =>
+            {
+                if (found != IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                if (string.Equals(GetWindowClassName(child), NotificationAreaClassName, StringComparison.OrdinalIgnoreCase))
+                {
+                    found = child;
+                    return false;
+                }
+
+                return true;
+            };
+            EnumChildWindows(taskbar, callback, IntPtr.Zero);
+            GC.KeepAlive(callback);
+        }
+        catch
+        {
+            // 枚举失败按未找到处理。
+        }
+
+        return found;
     }
 
     /// <summary>
