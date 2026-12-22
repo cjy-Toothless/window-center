@@ -2,7 +2,13 @@
 
 让 Windows 窗口出现在你正在看的屏幕中央：按一次全局热键，或让新弹出的普通窗口自己归位。
 
-![深色模式设置窗口](docs/settings-dark.png)
+[![CI](https://github.com/cjy-Toothless/window-center/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cjy-Toothless/window-center/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4.svg)](https://dotnet.microsoft.com/download/dotnet/10.0)
+
+| 自动居中关闭 | 自动居中开启 |
+|:---:|:---:|
+| ![深色模式设置窗口，自动居中关闭](docs/settings-dark.png) | ![深色模式设置窗口，自动居中开启](docs/settings-dark-auto.png) |
 
 ## 这是什么
 
@@ -17,28 +23,31 @@
 - 手动自身居中：默认关闭；开启后可用手动热键或托盘把本工具的设置窗口也居中，自动居中与点选器始终不移动自身。
 - 外观：跟随系统浅色/深色和强调色的 Fluent 卡片界面；高对比度回退到系统颜色。
 
-当前版本为 `1.3.1`，已在 Windows 11 专业版 Build 26300、150% 缩放的单个显示器上实机验证。
+当前版本为 `1.3.1`，发布说明见 [GitHub Releases](https://github.com/cjy-Toothless/window-center/releases/tag/v1.3.1)，完整版本历史见 [更新日志](CHANGELOG.md)。当前版本已在 Windows 11 专业版 Build 26300、150% 缩放的单个显示器上实机验证。
 
-## 快速开始
+## 下载与快速开始
 
-直接运行 `WindowCenter.exe`，不显示主窗口，只在任务栏通知区域出现图标。
+前往 [GitHub Releases](https://github.com/cjy-Toothless/window-center/releases/latest) 下载。`v1.3.1` 提供两个版本，功能相同，均为 Windows x64 单文件程序：
 
-| 版本 | 位置 | 体积 | 运行要求 |
+| 版本 | 下载 | 体积 | 运行要求 |
 |---|---|---:|---|
-| 自包含版（主推荐） | [dist/win-x64/self-contained/WindowCenter.exe](dist/win-x64/self-contained/WindowCenter.exe) | 103.13 MiB | Windows x64，无需另装 .NET |
-| 精简依赖版 | [dist/win-x64/framework-dependent/WindowCenter.exe](dist/win-x64/framework-dependent/WindowCenter.exe) | 0.59 MiB | Windows x64，需要 .NET 10 Desktop Runtime（x64） |
+| 自包含版（推荐） | [WindowCenter-1.3.1-win-x64-self-contained.exe](https://github.com/cjy-Toothless/window-center/releases/download/v1.3.1/WindowCenter-1.3.1-win-x64-self-contained.exe) | 103.13 MiB | Windows x64，无需另装 .NET |
+| 精简依赖版 | [WindowCenter-1.3.1-win-x64-framework-dependent.exe](https://github.com/cjy-Toothless/window-center/releases/download/v1.3.1/WindowCenter-1.3.1-win-x64-framework-dependent.exe) | 0.59 MiB | Windows x64，需要 [.NET 10 Desktop Runtime（x64）](https://dotnet.microsoft.com/download/dotnet/10.0) |
+
+每个发布文件的 SHA-256 记录在同页的 [SHA256SUMS.txt](https://github.com/cjy-Toothless/window-center/releases/download/v1.3.1/SHA256SUMS.txt)；MIT 许可证随发布附件提供，也在本仓库的 [LICENSE](LICENSE) 中。下载后可直接运行，不显示主窗口，只在任务栏通知区域出现图标：
 
 ```powershell
-# 启动后常驻托盘
-.\dist\win-x64\self-contained\WindowCenter.exe
+# 启动后常驻托盘（也可换成精简依赖版的文件名）
+.\WindowCenter-1.3.1-win-x64-self-contained.exe
 
 # 启动并直接打开设置窗口
-.\dist\win-x64\self-contained\WindowCenter.exe --settings
+.\WindowCenter-1.3.1-win-x64-self-contained.exe --settings
+
+# 可选：核对下载文件与发布页 SHA256SUMS.txt 中的哈希是否一致
+(Get-FileHash .\WindowCenter-1.3.1-win-x64-self-contained.exe -Algorithm SHA256).Hash
 ```
 
-需要从源码重新发布时，使用[项目约定](Agents.md)里的发布命令。程序未做数字签名，首次运行可能出现 SmartScreen 提示；请只运行你信任来源的构建产物。
-
-`dist/` 是本地发布目录并被 Git 忽略；从仓库重新检出后需执行发布命令再运行上表中的路径。
+程序未做数字签名，首次运行可能出现 SmartScreen 提示；请只运行你信任来源的构建产物。两个版本的功能与设置文件格式一致，可从源码自行构建，命令见[从源码构建与发布](#从源码构建与发布)。
 
 ## 使用
 
@@ -87,7 +96,7 @@
 
 ## 本机实测资源
 
-以下为本次交付产物在 Windows 11、150% 缩放、单显示器（工作区 2560×1528 物理像素）上的实测值，**不是跨机器保证**。每个场景在新的隔离 `LOCALAPPDATA` 下启动，等待 2.5 秒后连续采样 20 秒；“自动开启”场景空闲且无新窗口。
+以下为发布产物在 Windows 11、150% 缩放、单显示器（工作区 2560×1528 物理像素）上的实测值，**不是跨机器保证**。每个场景在新的隔离 `LOCALAPPDATA` 下启动，等待 2.5 秒后连续采样 20 秒；“自动开启”场景空闲且无新窗口。
 
 | 版本 | 模式 | 工作集平均 / 末值 (MiB) | 私有内存末值 (MiB) | 单核等效 CPU | 预热启动至就绪 (ms) |
 |---|---|---:|---:|---:|---:|
@@ -126,12 +135,31 @@
 - 未实际点按本工具自身托盘图标的物理左键/右键：设置入口通过 `--settings` 启动并完成了真实 UIA 操作，托盘菜单由同一 `ThemeMenuFactory` 的预览和宿主构建覆盖；全局热键、设置保存、真实目标窗口移动均已实机验证。其他应用的托盘图标右键菜单已用真实输入实机验证。
 - 真实 Mica 客户区未实现，见上文说明。
 
-更具体的验收数据和自检记录见开发约定与最终交付说明。
+## 从源码构建与发布
 
-## 开发
+需要 Windows x64 和 .NET SDK 10.0（开发时使用 10.0.405）。以下命令均在仓库根目录的 PowerShell 中执行，并且已随本次发布实跑。
 
-源码结构、构建/测试/发布命令、代码约定和排障注意见 [Agents.md](Agents.md)。截图位于 [docs/](docs/)。
+```powershell
+dotnet restore WindowCenter.sln
+dotnet build WindowCenter.sln -c Release --nologo --verbosity minimal
+dotnet test tests/WindowCenter.Tests/WindowCenter.Tests.csproj -c Release --no-build --nologo --verbosity minimal
+```
+
+Release 构建要求 0 个警告、0 个错误；单元测试要求 424 项全部通过。本地开发构建位于 `src/WindowCenter.App/bin/Release/net10.0-windows/WindowCenter.exe`。真实窗口探针需要交互式 Windows 桌面，运行方式见 [Agents.md](Agents.md)；公开仓库的 [CI](.github/workflows/ci.yml) 在 `windows-latest` 上执行 Release 构建和单元测试。
+
+发布两个单文件版本到本地 `dist/win-x64/`（该目录被 Git 忽略）：
+
+```powershell
+dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained true --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/self-contained
+dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained false --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/framework-dependent
+```
+
+自包含版约 103.13 MiB，精简依赖版约 0.59 MiB。GitHub Release 附件在本地发布物基础上加版本号重命名，并附带 SHA-256 校验文件和 MIT 许可证。源码结构、编码约定、验证标准与排障注意见 [Agents.md](Agents.md)。
+
+## 参与贡献
+
+欢迎通过 GitHub Issue 反馈问题、通过 Pull Request 改进代码或文档。提交前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；请勿在 Issue 或日志中公开凭证、文档内容或其他敏感信息。
 
 ## 许可证
 
-本仓库未声明开源许可证；除非另有书面约定，不授予再分发或商用许可。使用的 .NET 运行时和自带 WinForms 组件遵循其各自许可。
+本项目以 [MIT 许可证](LICENSE) 开源，Copyright © 2026 cjy-Toothless。你可以使用、复制、修改、合并、发布、分发、再许可和销售本软件，但需保留版权与许可声明。软件按“现状”提供，不含任何担保。使用的 .NET 运行时和自带 WinForms 组件遵循其各自许可。

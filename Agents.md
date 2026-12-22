@@ -10,13 +10,13 @@
 - 从 `src/WindowCenter.App/Native/`、`Services/`、`Infrastructure/` 阅读 Win32 适配、放置核验、事件协调、热键、启动项、单实例、`ProcessElevation.cs`（令牌查询与 runas 重启）、`LaunchOptions.cs` 和日志。
 - 从 `src/WindowCenter.App/UI/` 阅读主题、自绘控件、设置窗体、`WindowPicker.cs`（点选三窗口）和菜单工厂；资源在 `Assets/`。
 - 从 `tests/WindowCenter.Tests/` 阅读 xUnit 测试；从 `tests/WindowCenter.Probe/` 运行真实跨进程窗口探针。
-- 从 `dist/win-x64/` 取发布物，从 `docs/` 取实机截图，从 `README.md` 阅读用户说明。
+- 从 `dist/win-x64/` 取发布物，从 `docs/` 取实机截图，从 `README.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`LICENSE` 和 `.github/workflows/ci.yml` 阅读用户说明、贡献指南、版本历史、MIT 许可与公开 CI。
 
 ## 命令
 
 - 运行 `dotnet restore WindowCenter.sln` 还原依赖。
 - 在项目根运行 `dotnet build WindowCenter.sln -c Release --nologo --verbosity minimal` 构建全套项目，产物在各自 `bin/Release/`。
-- 运行 `dotnet test tests/WindowCenter.Tests/WindowCenter.Tests.csproj -c Release --nologo --verbosity minimal`，要求退出码 0、424 项通过。
+- 运行 `dotnet test tests/WindowCenter.Tests/WindowCenter.Tests.csproj -c Release --no-build --nologo --verbosity minimal`，要求退出码 0、424 项通过。
 - 启动 `.\dist\win-x64\self-contained\WindowCenter.exe` 或 `.\dist\win-x64\framework-dependent\WindowCenter.exe`；附加 `--settings` 可直接打开设置。
 - 运行 `dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained true --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/self-contained` 发布自包含版。
 - 运行 `dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained false --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/framework-dependent` 发布精简依赖版。
@@ -55,6 +55,7 @@
 - 禁止把真实 Mica 客户区或未实跑的硬件、权限路径写成已验证。
 - 禁止在设置应用失败后仍把内存设置更新为新值；回滚注册表启动项和旧快捷键。
 - 禁止用进程名白名单/黑名单或单个右键菜单类名替代通知区域锚定与瞬态样式判定，禁止因此整体排除运行托盘图标的应用。
+- 保留 `LICENSE` 的 MIT 版权与许可声明，公开分发二进制时随附该许可证。
 
 ## 验证标准
 
@@ -69,6 +70,7 @@
 - 用真实 Ctrl+Alt+C 验证“手动居中自身窗口”：关闭时先手动移到偏心位置的设置窗口不移动且日志为 `NotEligible`；开启后同一窗口经 `DwmGetWindowAttribute` 核验可见矩形偏差 `(0,0)`；再次关闭恢复不移动；开启状态下重启后开关仍为 true 且再次居中成功；点选遮罩为前台时即使开启也不移动，取消点选后设置窗恢复。
 - 操作设置 UIA 开关、排除项、快捷键、启动项并检查设置 JSON；临时 HKCU Run 值在测试后必须不存在。
 - 核对 `git status`、源码编码、发布体积和进程列表，清理 `DataCache` 中本轮临时文件。
+- 发布 GitHub Release 时，从公开标签对应提交构建两个单文件版本，以含版本号的文件名上传，并核对 Release 附件的 SHA-256 与本地 `SHA256SUMS.txt` 一致。
 
 ## 已知坑
 
