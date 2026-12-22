@@ -13,13 +13,27 @@ public readonly record struct NotificationAreaRegion(RectInt Bounds, int Dpi)
 /// 识别紧贴任务栏通知区域弹出的瞬态菜单或浮层。
 /// 托盘右键菜单没有统一窗口类：系统网络/音量/电池使用 explorer.exe 的 Xaml_WindowedPopupClass，
 /// 应用可能使用 #32768、Chromium 菜单窗口、自绘工具窗等。它们共有的可观测特征是：
-/// 工具窗口或不可激活样式，并且沿任务栏方向位于通知区域内、垂直/水平紧邻任务栏。
-/// 普通应用主窗口即使被拖到右下角，也不具备这两个瞬态样式，因此不会被误判。
+/// 工具窗口/不可激活样式，或置顶且不带应用窗口与系统菜单的弹出样式；并且沿任务栏方向
+/// 位于通知区域内、垂直/水平紧邻任务栏。普通应用主窗口即使被拖到右下角，也不具备
+/// 这些瞬态样式，因此不会被误判。
 /// </summary>
 public static class NotificationAreaPopupDetector
 {
     /// <summary>弹窗与通知区域之间允许的最大间隙（逻辑像素），覆盖系统浮层的圆角/阴影留白。</summary>
     public const int DefaultAnchorToleranceDips = 24;
+
+    /// <summary>
+    /// 是否带有关联托盘弹出菜单的可观测样式。除经典的工具窗口/不可激活浮层外，
+    /// QQ 等 Chromium/Electron 托盘菜单会临时把普通浏览器窗口改为置顶、去掉应用窗口与
+    /// 系统菜单标志的弹出形态。仅附加置顶标志但保留应用窗口或系统菜单标志的普通窗口不在此列。
+    /// </summary>
+    public static bool HasTransientPopupStyle(WindowDescriptor window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        return window.IsToolWindow ||
+               window.IsNoActivate ||
+               (window.IsTopMost && !window.IsAppWindow && !window.HasSystemMenu);
+    }
 
     /// <summary>将逻辑像素容差按 DPI 向上取整为物理像素。</summary>
     public static int GetAnchorTolerancePixels(int dpi, int toleranceDips = DefaultAnchorToleranceDips)
@@ -59,7 +73,7 @@ public static class NotificationAreaPopupDetector
             !window.IsTopLevel ||
             !window.IsVisible ||
             window.IsCloaked ||
-            (!window.IsToolWindow && !window.IsNoActivate))
+            !HasTransientPopupStyle(window))
         {
             return false;
         }

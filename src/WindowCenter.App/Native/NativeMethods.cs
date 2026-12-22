@@ -17,8 +17,11 @@ public static class NativeMethods
     public const long WS_VISIBLE = 0x10000000L;
     public const long WS_CHILD = 0x40000000L;
     public const long WS_POPUP = 0x80000000L;
+    public const long WS_SYSMENU = 0x00080000L;
 
+    public const long WS_EX_TOPMOST = 0x00000008L;
     public const long WS_EX_TOOLWINDOW = 0x00000080L;
+    public const long WS_EX_APPWINDOW = 0x00040000L;
     public const long WS_EX_NOACTIVATE = 0x08000000L;
     public const long WS_EX_TRANSPARENT = 0x00000020L;
     public const uint GW_HWNDNEXT = 2;

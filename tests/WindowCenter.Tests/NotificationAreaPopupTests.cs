@@ -5,6 +5,7 @@ namespace WindowCenter.Tests;
 public class NotificationAreaPopupDetectorTests
 {
     private static readonly NotificationAreaRegion BottomTray = new(new RectInt(1961, 1528, 599, 72), 144);
+    private static readonly NotificationAreaRegion QqTray = new(new RectInt(1673, 1528, 887, 72), 144);
 
     public static IEnumerable<object[]> ObservedTrayPopups()
     {
@@ -60,6 +61,91 @@ public class NotificationAreaPopupDetectorTests
             outer: visibleBounds);
 
         Assert.True(NotificationAreaPopupDetector.Matches(window, BottomTray));
+    }
+
+    [Fact]
+    public void Matches_ObservedQqTrayMenu_WithTopMostPopupStyle()
+    {
+        // QQNT 托盘状态菜单实测：无工具窗口/不可激活样式，临时改成置顶且无应用窗口/系统菜单样式。
+        var window = TestHelpers.Make(
+            1,
+            processName: "QQ.exe",
+            className: "Chrome_WidgetWin_1",
+            topMost: true,
+            outer: new RectInt(1842, 780, 219, 786));
+
+        Assert.False(window.IsToolWindow);
+        Assert.False(window.IsNoActivate);
+        Assert.False(window.IsAppWindow);
+        Assert.False(window.HasSystemMenu);
+        Assert.True(NotificationAreaPopupDetector.HasTransientPopupStyle(window));
+        Assert.True(NotificationAreaPopupDetector.Matches(window, QqTray));
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, true, false)]
+    public void Matches_TopMostPopupStyle_RequiresNoAppWindowOrSystemMenu(
+        bool topMost,
+        bool appWindow,
+        bool systemMenu,
+        bool expected)
+    {
+        var window = TestHelpers.Make(
+            1,
+            topMost: topMost,
+            appWindow: appWindow,
+            systemMenu: systemMenu,
+            outer: new RectInt(1842, 780, 219, 786));
+
+        Assert.Equal(expected, NotificationAreaPopupDetector.HasTransientPopupStyle(window));
+        Assert.Equal(expected, NotificationAreaPopupDetector.Matches(window, QqTray));
+    }
+
+    [Fact]
+    public void Matches_RejectsOrdinaryAndQqMainLikeWindowsEvenAtNotificationArea()
+    {
+        var anchoredBounds = new RectInt(1842, 780, 219, 786);
+        var ordinaryTopMostApp = TestHelpers.Make(
+            1,
+            topMost: true,
+            appWindow: true,
+            systemMenu: true,
+            outer: anchoredBounds);
+        var qqMainLike = TestHelpers.Make(
+            2,
+            processName: "QQ.exe",
+            className: "Chrome_WidgetWin_1",
+            systemMenu: true,
+            outer: anchoredBounds);
+        var toolWithSystemMenu = TestHelpers.Make(3, tool: true, appWindow: true, systemMenu: true, outer: anchoredBounds);
+
+        Assert.False(NotificationAreaPopupDetector.Matches(ordinaryTopMostApp, QqTray));
+        Assert.False(NotificationAreaPopupDetector.Matches(qqMainLike, QqTray));
+        Assert.True(NotificationAreaPopupDetector.Matches(toolWithSystemMenu, QqTray));
+    }
+
+    [Fact]
+    public void Matches_TopMostPopupStyleOutsideNotificationArea_IsRejected()
+    {
+        // QQ 会把同一个窗口先显示在旧位置，再移动到托盘上方；旧屏幕中心位置不得命中。
+        var staleCenter = TestHelpers.Make(
+            1,
+            processName: "QQ.exe",
+            className: "Chrome_WidgetWin_1",
+            topMost: true,
+            outer: new RectInt(1170, 371, 219, 786));
+        var centered = staleCenter with
+        {
+            OuterBounds = new RectInt(800, 600, 900, 600),
+            VisibleBounds = new RectInt(800, 600, 900, 600),
+        };
+
+        Assert.False(NotificationAreaPopupDetector.Matches(staleCenter, QqTray));
+        Assert.False(NotificationAreaPopupDetector.Matches(centered, BottomTray));
     }
 
     [Theory]
@@ -374,6 +460,45 @@ public class NotificationAreaPopupEligibilityTests
         Assert.Equal(1, engine.TrackedWindowCount);
         Assert.Empty(engine.Observe([window], 120));
         Assert.Empty(engine.Observe([window], 1200));
+        Assert.Equal(0, engine.PendingCount);
+    }
+
+    [Fact]
+    public void Engine_QqMenu_FirstObservedAtStaleCenter_CancelsPendingWhenItAnchorsToTray()
+    {
+        var engine = TestHelpers.Engine();
+        var staleCenter = TestHelpers.Make(
+            1,
+            processName: "QQ.exe",
+            className: "Chrome_WidgetWin_1",
+            topMost: true,
+            outer: new RectInt(1170, 371, 219, 786));
+        var anchoredBounds = new RectInt(1842, 780, 219, 786);
+        var anchored = staleCenter with
+        {
+            OuterBounds = anchoredBounds,
+            VisibleBounds = anchoredBounds,
+            IsNotificationAreaPopup = NotificationAreaPopupDetector.Matches(staleCenter with
+            {
+                OuterBounds = anchoredBounds,
+                VisibleBounds = anchoredBounds,
+            }, new NotificationAreaRegion(new RectInt(1673, 1528, 887, 72), 144)),
+        };
+        engine.Enable([], 0);
+
+        // 实测 QQ 显示初期可能仍停留在上次被移到的屏幕中心；此时尚未锚定托盘，引擎会先记为待办。
+        Assert.False(staleCenter.IsNotificationAreaPopup);
+        Assert.Empty(engine.Observe([staleCenter], 0));
+        Assert.Equal(1, engine.PendingCount);
+
+        // QQ 随后自行贴到托盘；锚定后的明确弹窗判定必须撤销待办，后续轮询也不得移动。
+        Assert.True(anchored.IsNotificationAreaPopup);
+        Assert.Empty(engine.Observe([anchored], 30));
+        Assert.Equal(0, engine.PendingCount);
+        Assert.Equal(1, engine.TrackedWindowCount);
+        Assert.Empty(engine.Observe([anchored], 150));
+        Assert.Empty(engine.Observe([anchored], 120));
+        Assert.Empty(engine.Observe([anchored], 1000));
         Assert.Equal(0, engine.PendingCount);
     }
 }

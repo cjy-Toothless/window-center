@@ -16,7 +16,7 @@
 
 - 运行 `dotnet restore WindowCenter.sln` 还原依赖。
 - 在项目根运行 `dotnet build WindowCenter.sln -c Release --nologo --verbosity minimal` 构建全套项目，产物在各自 `bin/Release/`。
-- 运行 `dotnet test tests/WindowCenter.Tests/WindowCenter.Tests.csproj -c Release --nologo --verbosity minimal`，要求退出码 0、415 项通过。
+- 运行 `dotnet test tests/WindowCenter.Tests/WindowCenter.Tests.csproj -c Release --nologo --verbosity minimal`，要求退出码 0、424 项通过。
 - 启动 `.\dist\win-x64\self-contained\WindowCenter.exe` 或 `.\dist\win-x64\framework-dependent\WindowCenter.exe`；附加 `--settings` 可直接打开设置。
 - 运行 `dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained true --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/self-contained` 发布自包含版。
 - 运行 `dotnet publish src/WindowCenter.App/WindowCenter.App.csproj -c Release -r win-x64 --self-contained false --nologo --verbosity minimal -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64/framework-dependent` 发布精简依赖版。
@@ -42,7 +42,7 @@
 - 用 `Mutex.OpenExisting` 的只读探测在请求提升前发现已有实例（提升实例的互斥器对普通探测返回拒绝访问时按“已存在”处理）。
 - 只在 `AllowManualSelfCentering` 为真时向 `PlacementService.CenterAsync(hwnd, allowedManualOwnWindowHandle, token)` 传入当前设置窗体的句柄；`IntPtr.Zero` 和其他句柄一律排除。自动居中路径传零，点选 Catcher/Frame/Hint 不得获得手动自身授权。
 - 让 `WindowNative` 在每次完整窗口枚举或单窗查询时读取 `Shell_TrayWnd`/`Shell_SecondaryTrayWnd` 下的 `TrayNotifyWnd` 实时物理矩形，用 `NotificationAreaPopupDetector` 设置 `WindowDescriptor.IsNotificationAreaPopup`；不要在 UI 或服务层重复几何判定。
-- 将通知区域弹窗限定为可见、顶层、未 cloaked、带 `WS_EX_TOOLWINDOW` 或 `WS_EX_NOACTIVATE`，且沿任务栏长轴的中心落在通知区域内、短轴与通知区域相交或间隙不超过 24 逻辑像素（按 DPI 向上取整）的窗口；不要按进程名整体排除 `explorer.exe`、`OneDrive.exe` 等承载托盘菜单的应用，也不要仅凭窗口类名判定。
+- 将通知区域弹窗限定为可见、顶层、未 cloaked、具有瞬态样式，且沿任务栏长轴的中心落在通知区域内、短轴与通知区域相交或间隙不超过 24 逻辑像素（按 DPI 向上取整）的窗口；瞬态样式包括 `WS_EX_TOOLWINDOW`、`WS_EX_NOACTIVATE`，或 `WS_EX_TOPMOST` 且不带 `WS_EX_APPWINDOW` 与 `WS_SYSMENU`；不要按进程名整体排除 `explorer.exe`、`OneDrive.exe`、`QQ.exe` 等承载托盘菜单的应用，也不要仅凭窗口类名判定。
 - 保持 `WindowEligibilityEvaluator` 在 `ShellSurface` 后、`ExcludedApplication` 及自动专用的 `ToolWindow`/`NoActivate` 之前返回 `NotificationAreaPopup`；自动、手动和手动自身授权都不得放行它，`WindowPickPolicy` 继续把它视为不可选择的系统表面。
 
 ## 边界
@@ -58,10 +58,10 @@
 
 ## 验证标准
 
-- 执行单元测试命令，确认失败 0、通过 415、退出码 0。
+- 执行单元测试命令，确认失败 0、通过 424、退出码 0。
 - 执行 Release 整包构建，确认 0 警告、0 错误、退出码 0。
 - 执行探针 `placement`、`auto`、`oversized`，确认检查数分别 17、58、17 全部通过且退出码 0。
-- 用真实右键打开任务栏通知区域中的网络、音量、电池和已安装托盘应用菜单，确认隔离构建把它们标记为 `IsNotificationAreaPopup`、自动/手动资格均为 `NotificationAreaPopup`、`PlacementService.CenterAsync` 返回 `NotEligible` 且 `SetWindowPosAttempts=0`、DWM 可见矩形不变；把普通顶层窗口放在同一通知区域上方仍应自动居中，并用真实 `Ctrl+Alt+C` 确认手动居中设置窗口照常工作。
+- 用真实右键打开任务栏通知区域中的网络、音量、电池和已安装托盘应用菜单（包括 QQNT 托盘状态菜单），确认隔离构建把它们标记为 `IsNotificationAreaPopup`、自动/手动资格均为 `NotificationAreaPopup`、`PlacementService.CenterAsync` 返回 `NotEligible` 且 `SetWindowPosAttempts=0`、DWM 可见矩形不变；把普通顶层窗口放在同一通知区域上方仍应自动居中，并用真实 `Ctrl+Alt+C` 确认手动居中设置窗口照常工作。
 - 执行探针 `elevation`，确认 5/5 通过且退出码 0；用真实鼠标点击完成点选 E2E：加入、重复只提示不改 JSON、右键/Esc 取消、点任务栏保持点选且不改名单；点选后自动开启时被排除程序的新窗口不移动、非排除对照窗口被居中。
 - 用 `--data-dir` 隔离设置复测管理员启动：开关触发父子进程切换且子进程 `elevated=True elevationType=2`、启动时自动提升、单实例提示不再触发提升；真实设置哈希与 HKCU Run 不变。
 - 启动两个发布物并核对隔离 `%LOCALAPPDATA%\WindowCenter\logs\window-center.log` 出现“窗口居中已启动”；确认进程可响应。
@@ -86,7 +86,8 @@
 - CUA 的窗口级按键不会发送系统全局热键；验证真实注册热键用独立进程调用 `user32!keybd_event` 或 `SendInput` 按 Ctrl、Alt、C 的按下/抬起，并先激活设置窗口或确认 `GetForegroundWindow` 为该窗体。
 - “手动居中自身窗口”的授权必须绑定设置窗体的具体 HWND；不要以 `IsOwnProcess` 整体放行，否则点选器全屏 Catcher 也会被手动热键移动。`AllowManualSelfCentering` 为设置偏好字段，`WindowCenterSettings.CurrentVersion`（JSON schema version）仍为 1。
 - PowerShell 是 DPI 不感知进程，`GetWindowRect` 等返回逻辑像素；物理像素坐标一律以 PerMonitorV2 探针或先调用 `SetProcessDpiAwarenessContext` 的进程输出为准。
-- 托盘右键弹窗没有统一类名或进程：Windows 11 网络/音量/电池是 `explorer.exe` 的 `Xaml_WindowedPopupClass`，应用可能是 `#32768`、Chromium 菜单窗口、`SDL_app`、`OneDriveReactNativeWin32WindowClass`、输入法自绘窗口等；必须按通知区域锚定与瞬态样式识别，测试数据见 `NotificationAreaPopupTests.cs`。
+- 托盘右键弹窗没有统一类名或进程：Windows 11 网络/音量/电池是 `explorer.exe` 的 `Xaml_WindowedPopupClass`，应用可能是 `#32768`、Chromium/Electron 菜单窗口、`SDL_app`、`OneDriveReactNativeWin32WindowClass`、输入法自绘窗口等；必须按通知区域锚定与瞬态样式识别，测试数据见 `NotificationAreaPopupTests.cs`。
+- QQNT 托盘状态菜单会复用普通 `Chrome_WidgetWin_1` 窗口，显示后先贴到托盘并加 `WS_EX_TOPMOST`，既无 `WS_EX_TOOLWINDOW` 也无 `WS_EX_NOACTIVATE`，还去掉了 `WS_SYSMENU`；不要按进程名或类名补丁处理，应使用置顶且无 `WS_EX_APPWINDOW`/`WS_SYSMENU` 的瞬态样式规则。它可能先在被旧版移到的屏幕中心短暂可见再自行锚定，自动引擎必须在该窗口锚定变更为弹窗后取消原待办，避免按旧坐标移动。
 - 任务栏弹窗 `TrayNotifyWnd` 是 `Shell_TrayWnd` 的子窗口，不是顶层窗口；`DwmGetWindowAttribute` 读取它会返回无效句柄，需在其上只用按 PerMonitorV2 取得的 `GetWindowRect`，次级任务栏可能还需枚举后代。
-- 这类弹窗同时带工具窗口或不可激活样式，所以旧自动策略本来就会跳过；回归时必须经 `PlacementService.CenterAsync` 或手动资格确认新规则确实返回 `NotificationAreaPopup`，不能只凭“自动模式没移动”宣称新规则生效。
+- 传统托盘弹窗多同时带工具窗口或不可激活样式，旧自动策略会跳过；但 QQNT 的 Electron 菜单两样都没有，旧 1.3.0 自动引擎实测将其移到了屏幕中心。回归时必须经真实自动引擎或 `PlacementService.CenterAsync`/手动资格确认返回 `NotificationAreaPopup`，不能只凭“自动模式没移动”宣称规则生效。
 - 菜单打开时发送真实 `Ctrl+Alt+C` 中的修饰键可能先让菜单关闭或把前台还给主窗口；验证托盘弹窗本身用其稳定 HWND 调用 `PlacementService`/资格判定，验证真实热键则用会保持前台且能接收组合键的普通窗口或设置窗口。

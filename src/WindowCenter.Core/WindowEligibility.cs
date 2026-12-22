@@ -31,6 +31,15 @@ public sealed record WindowDescriptor
 
     public bool IsNoActivate { get; init; }
 
+    /// <summary>WS_EX_TOPMOST：窗口始终位于同一层级其他非置顶窗口之上。</summary>
+    public bool IsTopMost { get; init; }
+
+    /// <summary>WS_EX_APPWINDOW：强制窗口出现在任务栏。</summary>
+    public bool IsAppWindow { get; init; }
+
+    /// <summary>WS_SYSMENU：窗口带系统菜单；普通应用主窗口通常具有此样式。</summary>
+    public bool HasSystemMenu { get; init; }
+
     /// <summary>属于本工具进程（包含本工具自己的窗口）。</summary>
     public bool IsOwnProcess { get; init; }
 

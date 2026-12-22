@@ -178,6 +178,9 @@ public static class WindowNative
 
             var isToolWindow = (exStyle & WS_EX_TOOLWINDOW) != 0;
             var isNoActivate = (exStyle & WS_EX_NOACTIVATE) != 0;
+            var isTopMost = (exStyle & WS_EX_TOPMOST) != 0;
+            var isAppWindow = (exStyle & WS_EX_APPWINDOW) != 0;
+            var hasSystemMenu = (style & WS_SYSMENU) != 0;
             var described = new WindowDescriptor
             {
                 Handle = hwnd,
@@ -191,6 +194,9 @@ public static class WindowNative
                 IsCloaked = isCloaked,
                 IsToolWindow = isToolWindow,
                 IsNoActivate = isNoActivate,
+                IsTopMost = isTopMost,
+                IsAppWindow = isAppWindow,
+                HasSystemMenu = hasSystemMenu,
                 IsOwnProcess = processId == GetCurrentProcessId(),
                 IsShellSurface = IsShellSurface(className, processName),
                 OuterBounds = outerBounds,
